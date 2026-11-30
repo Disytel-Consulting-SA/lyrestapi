@@ -20,7 +20,6 @@ import org.openXpertya.process.DocAction;
 import org.openXpertya.process.DocOptions;
 import org.openXpertya.process.DocumentEngine;
 import org.openXpertya.util.DB;
-import org.openXpertya.util.DisplayType;
 import org.openXpertya.util.Env;
 import org.openXpertya.wf.MWFActivity;
 import org.springframework.stereotype.Repository;
@@ -72,15 +71,19 @@ public class GenericRepository extends AbstractRepository {
 
         /** Nombre canonico, tal como figura en AD_Table (nunca el recibido en la URL) */
         private final String tableName;
-        /** Columna clave simple */
-        private final String keyColumn;
+        /** Columnas clave y tipos Java, en el orden definido por CORE */
+        private final String[] keyColumns;
+        private final Class<?>[] keyTypes;
+        private final boolean legacyNumericKey;
         private final boolean view;
         /** La clase de modelo implementa DocAction */
         private final boolean document;
 
-        TableSpec(String tableName, String keyColumn, boolean view, boolean document) {
+        TableSpec(String tableName, String[] keyColumns, Class<?>[] keyTypes, boolean legacyNumericKey, boolean view, boolean document) {
             this.tableName = tableName;
-            this.keyColumn = keyColumn;
+            this.keyColumns = keyColumns.clone();
+            this.keyTypes = keyTypes.clone();
+            this.legacyNumericKey = legacyNumericKey;
             this.view = view;
             this.document = document;
         }
@@ -90,7 +93,21 @@ public class GenericRepository extends AbstractRepository {
         }
 
         public String getKeyColumn() {
-            return keyColumn;
+            if (keyColumns.length != 1)
+                throw new IllegalStateException("La tabla " + tableName + " tiene una clave compuesta");
+            return keyColumns[0];
+        }
+
+        public String[] getKeyColumns() {
+            return keyColumns.clone();
+        }
+
+        public Class<?>[] getKeyTypes() {
+            return keyTypes.clone();
+        }
+
+        public boolean hasLegacyNumericKey() {
+            return legacyNumericKey;
         }
 
         public boolean isView() {
@@ -99,7 +116,12 @@ public class GenericRepository extends AbstractRepository {
 
         /** La clave sigue la convencion NOMBRETABLA_ID, que es la que asume PO.load(int) al actualizar o eliminar */
         public boolean hasStandardKey() {
-            return keyColumn.equalsIgnoreCase(tableName + "_ID");
+            return legacyNumericKey && keyColumns[0].equalsIgnoreCase(tableName + "_ID");
+        }
+
+        /** CORE omite la eliminación de adjuntos para claves múltiples. */
+        public boolean supportsIdentityDelete() {
+            return !view && (hasStandardKey() || (keyColumns.length > 1 && !document));
         }
 
         public boolean isDocument() {
@@ -115,6 +137,15 @@ public class GenericRepository extends AbstractRepository {
      * @throws ModelException si no hay clase de modelo para la tabla, o su clave no es simple y numerica
      */
     public TableSpec resolveTable(UserInfo info, String rawTableName) throws NotFoundException, ModelException {
+        TableSpec spec = resolveTableIdentity(info, rawTableName);
+        if (!spec.hasLegacyNumericKey())
+            throw new ModelException("La tabla " + spec.getTableName() + " no tiene una clave simple numerica (" + String.join(", ", spec.getKeyColumns()) +
+                    "). El endpoint generico todavia no soporta claves compuestas ni alfanumericas");
+        return spec;
+    }
+
+    /** Resuelve la identidad completa sin habilitar las operaciones historicas sobre claves no soportadas. */
+    public TableSpec resolveTableIdentity(UserInfo info, String rawTableName) throws NotFoundException, ModelException {
         M_Table table = M_Table.get(getCtx(info), rawTableName);
         if (table == null || table.getAD_Table_ID() == 0)
             throw new NotFoundException("No existe la tabla " + rawTableName);
@@ -125,14 +156,53 @@ public class GenericRepository extends AbstractRepository {
         if (modelClass == null)
             throw new ModelException(noModelClassMessage(table));
 
-        // Solo PK simple numerica. getKeyColumnsAsArray devuelve la columna IsKey o, si no hay, las IsParent
         String[] keyColumns = table.getKeyColumnsAsArray();
-        M_Column keyColumn = keyColumns.length == 1 ? table.getColumn(keyColumns[0]) : null;
-        if (keyColumn == null || !keyColumn.isKey() || Integer.class != DisplayType.getClass(keyColumn.getAD_Reference_ID(), false))
-            throw new ModelException("La tabla " + tableName + " no tiene una clave simple numerica (" + String.join(", ", keyColumns) +
-                    "). El endpoint generico todavia no soporta claves compuestas ni alfanumericas");
+        if (keyColumns == null || keyColumns.length == 0)
+            throw new ModelException("La tabla " + tableName + " no tiene columnas clave");
+        Class<?>[] keyTypes = new Class<?>[keyColumns.length];
+        String[] canonicalKeys = new String[keyColumns.length];
+        boolean legacyNumericKey = false;
+        Set<String> uniqueKeys = new HashSet<>();
+        for (int i = 0; i < keyColumns.length; i++) {
+            M_Column column = table.getColumn(keyColumns[i]);
+            if (column == null || column.isVirtualColumn() || !uniqueKeys.add(column.getColumnName().toLowerCase(java.util.Locale.ROOT)))
+                throw new ModelException("Columna clave invalida en " + tableName + ": " + keyColumns[i]);
+            canonicalKeys[i] = column.getColumnName();
+            keyTypes[i] = resolvePhysicalKeyType(tableName, canonicalKeys[i], column.getAD_Reference_ID());
+            if (keyTypes[i] != Integer.class && keyTypes[i] != String.class)
+                throw new ModelException("Tipo de clave no soportado en " + tableName + ": " + canonicalKeys[i]);
+            legacyNumericKey = keyColumns.length == 1 && column.isKey() && keyTypes[i] == Integer.class;
+        }
+        return new TableSpec(tableName, canonicalKeys, keyTypes, legacyNumericKey, table.isView(), DocAction.class.isAssignableFrom(modelClass));
+    }
 
-        return new TableSpec(tableName, keyColumn.getColumnName(), table.isView(), DocAction.class.isAssignableFrom(modelClass));
+    /** El tipo de referencia del diccionario no necesariamente coincide con el almacenamiento SQL. */
+    private Class<?> resolvePhysicalKeyType(String tableName, String columnName, int referenceId) throws ModelException {
+        String sql = "SELECT " + columnName + " FROM " + tableName + " WHERE 1=0";
+        try (PreparedStatement ps = DB.prepareStatement(sql, null);
+             ResultSet rs = ps.executeQuery()) {
+            switch (rs.getMetaData().getColumnType(1)) {
+                case java.sql.Types.INTEGER:
+                case java.sql.Types.SMALLINT:
+                case java.sql.Types.TINYINT:
+                    return Integer.class;
+                case java.sql.Types.NUMERIC:
+                case java.sql.Types.DECIMAL:
+                    if (rs.getMetaData().getScale(1) == 0
+                            && Integer.class == org.openXpertya.util.DisplayType.getClass(referenceId, false))
+                        return Integer.class;
+                    throw new ModelException("Tipo decimal de clave no soportado en " + tableName + ": " + columnName);
+                case java.sql.Types.CHAR:
+                case java.sql.Types.VARCHAR:
+                case java.sql.Types.NCHAR:
+                case java.sql.Types.NVARCHAR:
+                    return String.class;
+                default:
+                    throw new ModelException("Tipo fisico de clave no soportado en " + tableName + ": " + columnName);
+            }
+        } catch (java.sql.SQLException e) {
+            throw new ModelException("No se pudo determinar el tipo fisico de clave en " + tableName + ": " + columnName);
+        }
     }
 
     /** Mensaje para una tabla sin clase de modelo en el classpath, con el componente duenio si lo tiene */
@@ -341,6 +411,76 @@ public class GenericRepository extends AbstractRepository {
         return countAll(info, spec.getTableName(), params);
     }
 
+    /** Valida una identidad externa y ordena sus valores segun las columnas clave de CORE. */
+    protected Object[] resolveIdentityValues(TableSpec spec, Map<String, ?> identity) throws ModelException {
+        String[] columns = spec.getKeyColumns();
+        Class<?>[] types = spec.getKeyTypes();
+        if (identity == null || identity.size() != columns.length)
+            throw new ModelException("La identidad debe contener todas las columnas clave de " + spec.getTableName());
+        Object[] values = new Object[columns.length];
+        Set<String> seen = new HashSet<>();
+        for (Map.Entry<String, ?> entry : identity.entrySet()) {
+            String key = entry.getKey();
+            int index = -1;
+            for (int i = 0; i < columns.length; i++)
+                if (columns[i].equalsIgnoreCase(key))
+                    index = i;
+            if (index < 0 || !seen.add(columns[index]))
+                throw new ModelException("Columna clave desconocida o duplicada: " + key);
+            Object value = entry.getValue();
+            if (value == null)
+                throw new ModelException("Valor nulo para la columna clave " + key);
+            if (types[index] == Integer.class) {
+                try {
+                    if (!(value instanceof Number) && !(value instanceof String))
+                        throw new NumberFormatException();
+                    values[index] = new java.math.BigDecimal(value.toString()).intValueExact();
+                } catch (ArithmeticException | NumberFormatException e) {
+                    throw new ModelException("Valor entero invalido para la columna clave " + key);
+                }
+            } else {
+                if (!(value instanceof String) || ((String) value).isEmpty())
+                    throw new ModelException("Valor alfanumerico invalido para la columna clave " + key);
+                values[index] = value;
+            }
+        }
+        return values;
+    }
+
+    /** Recuperacion por identidad completa, aplicando las restricciones de lectura antes de cargar el PO. */
+    public Optional<GenericRecord> retrieveRecord(UserInfo info, String table, Map<String, ?> identity, String fields) throws ModelException, NotFoundException, AuthException {
+        TableSpec spec = resolveTableIdentity(info, table);
+        Object[] id = resolveIdentityValues(spec, identity);
+        String where = getParameterizedKeyWhereClause(spec.getKeyColumns(), id);
+        String sql = "SELECT 1 FROM " + spec.getTableName() + " WHERE (" + where + ") AND (" + filterByRole(info, spec.getTableName()) + ")";
+        try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
+            for (int i = 0; i < id.length; i++)
+                ps.setObject(i + 1, id[i]);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next())
+                    return Optional.empty();
+            }
+        } catch (java.sql.SQLException e) {
+            throw new ModelException("Error al verificar la identidad de " + spec.getTableName());
+        }
+        return loadRecordFromPO(info, spec.getTableName(), spec.getKeyColumns(), id, null, fields).map(GenericRepository::toRecord);
+    }
+
+    /** Listado generalizado, sin modificar el contrato historico de los endpoints. */
+    public List<GenericRecord> retrieveAllRecordsByIdentity(UserInfo info, String table, QueryParams params) throws ModelException, NotFoundException, AuthException {
+        TableSpec spec = resolveTableIdentity(info, table);
+        String fields = params != null ? params.getFields() : null;
+        String[] keys = spec.getKeyColumns();
+        return retrieveAllEntities(info, spec.getTableName(), keys,
+                id -> loadRecordFromPO(info, spec.getTableName(), keys, id, null, fields).map(GenericRepository::toRecord).orElse(null), params, true);
+    }
+
+    /** Conteo generalizado con las mismas restricciones que el listado. */
+    public int countAllRecordsByIdentity(UserInfo info, String table, QueryParams params) throws ModelException, NotFoundException, AuthException {
+        TableSpec spec = resolveTableIdentity(info, table);
+        return countAll(info, spec.getTableName(), params);
+    }
+
     /** Insercion de un registro. No completa documentos: completar es siempre un process explicito */
     public String insertRecord(UserInfo info, String table, Map<String, Object> values) throws ModelException, NotFoundException, AuthException {
         TableSpec spec = resolveTable(info, table);
@@ -392,6 +532,79 @@ public class GenericRepository extends AbstractRepository {
         checkWritable(spec);
         checkWriteAccess(info, spec);
         deleteEntity(info, spec.getTableName(), new int[]{id}, trxName);
+    }
+
+    /** Las nuevas escrituras requieren una transaccion gestionada por el invocador. */
+    private TableSpec resolveWritableIdentity(UserInfo info, String table, String trxName) throws ModelException, NotFoundException, AuthException {
+        if (trxName == null || trxName.trim().isEmpty())
+            throw new ModelException("Se requiere una transaccion para escribir por identidad");
+        TableSpec spec = resolveTableIdentity(info, table);
+        if (spec.isView())
+            throw new ModelException("La tabla " + spec.getTableName() + " es una vista: solo admite lectura");
+        if (!spec.hasStandardKey() && spec.isDocument())
+            throw new ModelException("Los documentos con identidad no convencional requieren un endpoint específico");
+        checkWriteAccess(info, spec);
+        return spec;
+    }
+
+    /** Alta por identidad; las claves no autogeneradas deben ser explicitas. */
+    public Map<String, Object> insertRecordByIdentity(UserInfo info, String table, Map<String, Object> values, String trxName) throws ModelException, NotFoundException, AuthException {
+        TableSpec spec = resolveWritableIdentity(info, table, trxName);
+        if (values == null || values.isEmpty())
+            throw new ModelException("Se requieren valores para crear el registro");
+        boolean generated = spec.hasStandardKey();
+        String[] keys = spec.getKeyColumns();
+        if (!generated && keys.length == 1 && !"AD_Language".equalsIgnoreCase(keys[0]))
+            throw new ModelException("CORE no garantiza el alta con esta clave simple explícita");
+        Map<String, Object> expected = new java.util.LinkedHashMap<>();
+        Map<String, Object> normalized = new java.util.LinkedHashMap<>(values);
+        if (!generated) {
+            for (Map.Entry<String, Object> entry : values.entrySet()) {
+                for (String key : keys) {
+                    if (key.equalsIgnoreCase(entry.getKey())) {
+                        if (expected.containsKey(key))
+                            throw new ModelException("Columna clave duplicada: " + key);
+                        expected.put(key, entry.getValue());
+                        normalized.remove(entry.getKey());
+                    }
+                }
+            }
+            Object[] id = resolveIdentityValues(spec, expected);
+            if (id[0] instanceof Number && ((Number) id[0]).longValue() <= 0)
+                throw new ModelException("La primera columna clave numérica debe ser positiva para el alta");
+            for (int i = 0; i < keys.length; i++)
+                normalized.put(keys[i], id[i]);
+        }
+        Map<String, Object> created = insertEntity(info, spec.getTableName(), keys, generated, normalized, trxName);
+        Object[] actual = resolveIdentityValues(spec, created);
+        if (!generated && !Arrays.equals(resolveIdentityValues(spec, expected), actual))
+            throw new ModelException("La identidad persistida no coincide con la solicitada");
+        if (getPO(info, spec.getTableName(), keys, actual, trxName) == null)
+            throw new ModelException("No se pudo recuperar el registro creado");
+        return created;
+    }
+
+    /** Actualizacion parcial por identidad completa. */
+    public void updateRecord(UserInfo info, String table, Map<String, ?> identity, Map<String, Object> values, String trxName) throws ModelException, NotFoundException, AuthException {
+        TableSpec spec = resolveWritableIdentity(info, table, trxName);
+        if (values == null || values.isEmpty())
+            throw new ModelException("Se requieren valores para actualizar el registro");
+        Object[] id = resolveIdentityValues(spec, identity);
+        updateEntity(info, spec.getTableName(), spec.getKeyColumns(), id, values, true, trxName);
+        if (getPO(info, spec.getTableName(), spec.getKeyColumns(), id, trxName) == null)
+            throw new ModelException("No se pudo recuperar el registro actualizado con su identidad original");
+    }
+
+    /** Eliminacion por identidad completa. */
+    public void deleteRecord(UserInfo info, String table, Map<String, ?> identity, String trxName) throws ModelException, NotFoundException, AuthException {
+        TableSpec spec = resolveWritableIdentity(info, table, trxName);
+        // Las claves simples no convencionales no representan un Record_ID seguro.
+        if (!spec.supportsIdentityDelete())
+            throw new ModelException("Eliminación no habilitada para identidades no convencionales");
+        Object[] id = resolveIdentityValues(spec, identity);
+        deleteEntity(info, spec.getTableName(), spec.getKeyColumns(), id, trxName);
+        if (getPO(info, spec.getTableName(), spec.getKeyColumns(), id, trxName) != null)
+            throw new ModelException("El registro continua existiendo luego de la eliminacion");
     }
 
     /**

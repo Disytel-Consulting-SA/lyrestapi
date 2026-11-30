@@ -55,20 +55,21 @@ public class WindowRecordRepository extends AbstractRepository {
      */
     private <T> T inCoreTransaction(CoreTransactionWork<T> work)
             throws ModelException, NotFoundException, AuthException {
-        String trxName = Trx.createTrx(Trx.createTrxName()).getTrxName();
+        Trx trx = Trx.createTrx(Trx.createTrxName());
+        boolean committed = false;
         try {
-            T result = work.execute(trxName);
-            commitTransaction(trxName);
+            T result = work.execute(trx.getTrxName());
+            if (!trx.commit())
+                throw new ModelException("No se pudo confirmar la transacción contextual");
+            committed = true;
             return result;
-        } catch (Exception ex) {
-            rollbackTransaction(trxName);
-            if (ex instanceof ModelException) throw (ModelException) ex;
-            if (ex instanceof NotFoundException) throw (NotFoundException) ex;
-            if (ex instanceof AuthException) throw (AuthException) ex;
-            if (ex instanceof RuntimeException) throw (RuntimeException) ex;
-            throw new ModelException("Error en operación contextual: " + ex.getMessage());
         } finally {
-            closeTransaction(trxName);
+            try {
+                if (!committed)
+                    trx.rollback();
+            } finally {
+                trx.close(false);
+            }
         }
     }
 
@@ -324,32 +325,44 @@ public class WindowRecordRepository extends AbstractRepository {
             throws AuthException, ModelException, NotFoundException {
         if (values == null || values.isEmpty())
             return;
-        String sql = "SELECT p.AD_Tab_ID, p.AD_Table_ID, p.TabLevel FROM AD_Tab c "
+        String sql = "SELECT p.AD_Tab_ID, p.AD_Table_ID, p.TabLevel, c.TabLevel FROM AD_Tab c "
                 + "JOIN AD_Tab p ON p.AD_Window_ID=c.AD_Window_ID "
                 + "AND p.IsActive='Y' AND p.SeqNo<c.SeqNo "
                 + "WHERE c.AD_Tab_ID=? AND c.IsActive='Y' ORDER BY p.SeqNo";
-        List<GenericRepository.TableSpec> branch = new ArrayList<>();
+        List<Integer> tableIds = new ArrayList<>();
+        int targetLevel = -1;
         List<Integer> ancestorTabIds = new ArrayList<>();
         try (PreparedStatement ps = DB.prepareStatement(sql, trxName)) {
             ps.setInt(1, tabId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     int level = rs.getInt(3);
-                    if (level < 0 || level > branch.size())
+                    targetLevel = rs.getInt(4);
+                    if (level < 0 || level > tableIds.size())
                         throw new AuthException("Jerarquía de pestañas inconsistente");
-                    while (branch.size() > level) {
-                        branch.remove(branch.size() - 1);
+                    while (tableIds.size() > level) {
+                        tableIds.remove(tableIds.size() - 1);
                         ancestorTabIds.remove(ancestorTabIds.size() - 1);
                     }
-                    M_Table table = M_Table.get(info.getCtx(), rs.getInt(2));
-                    if (table == null)
-                        throw new AuthException("Tabla ancestral no disponible");
-                    branch.add(genericRepository.resolveTable(info, table.getTableName()));
+                    tableIds.add(rs.getInt(2));
                     ancestorTabIds.add(rs.getInt(1));
                 }
             }
         } catch (java.sql.SQLException e) {
             throw new ModelException("Error consultando ancestros: " + e.getMessage());
+        }
+        if (targetLevel < 0 || targetLevel > tableIds.size())
+            throw new AuthException("Jerarquía de pestañas incompleta");
+        while (tableIds.size() > targetLevel) {
+            tableIds.remove(tableIds.size() - 1);
+            ancestorTabIds.remove(ancestorTabIds.size() - 1);
+        }
+        List<GenericRepository.TableSpec> branch = new ArrayList<>();
+        for (Integer tableId : tableIds) {
+            M_Table table = M_Table.get(info.getCtx(), tableId);
+            if (table == null)
+                throw new AuthException("Tabla ancestral no disponible");
+            branch.add(genericRepository.resolveTable(info, table.getTableName()));
         }
         Set<String> uniqueKeys = new HashSet<>();
         for (GenericRepository.TableSpec ancestor : branch) {
@@ -406,6 +419,260 @@ public class WindowRecordRepository extends AbstractRepository {
             } catch (java.sql.SQLException e) {
                 throw new ModelException("Error validando jerarquía de registros: " + e.getMessage());
             }
+        }
+    }
+
+    /** Identidad de un ancestro, separada del contexto plano de CORE. */
+    private static final class AncestorIdentity {
+        final int tabId;
+        final GenericRepository.TableSpec spec;
+        final Object[] identity;
+
+        AncestorIdentity(int tabId, GenericRepository.TableSpec spec, Object[] identity) {
+            this.tabId = tabId;
+            this.spec = spec;
+            this.identity = identity;
+        }
+    }
+
+    /**
+     * Reconstruye exclusivamente la rama de ancestros de la pestaña destino.
+     * Las identidades se reciben por AD_Tab_ID, nunca por nombre de tabla.
+     */
+    private List<AncestorIdentity> resolveAncestorIdentities(UserInfo info, int tabId,
+            Map<Integer, ? extends Map<String, ?>> identities, String trxName)
+            throws AuthException, ModelException, NotFoundException {
+        if (info == null)
+            throw new AuthException("Usuario no autenticado");
+        int targetLevel;
+        try (PreparedStatement ps = DB.prepareStatement(
+                "SELECT TabLevel FROM AD_Tab WHERE AD_Tab_ID=? AND IsActive='Y'", trxName)) {
+            ps.setInt(1, tabId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next())
+                    throw new AuthException("Pestaña no disponible");
+                targetLevel = rs.getInt(1);
+            }
+        } catch (java.sql.SQLException e) {
+            throw new ModelException("Error consultando nivel de pestaña: " + e.getMessage());
+        }
+        String sql = "SELECT p.AD_Tab_ID, p.AD_Table_ID, p.TabLevel FROM AD_Tab c "
+                + "JOIN AD_Tab p ON p.AD_Window_ID=c.AD_Window_ID "
+                + "AND p.IsActive='Y' AND p.SeqNo<c.SeqNo "
+                + "WHERE c.AD_Tab_ID=? AND c.IsActive='Y' ORDER BY p.SeqNo, p.AD_Tab_ID";
+        List<int[]> branch = new ArrayList<>();
+        try (PreparedStatement ps = DB.prepareStatement(sql, trxName)) {
+            ps.setInt(1, tabId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int level = rs.getInt(3);
+                    if (level < 0 || level > branch.size())
+                        throw new AuthException("Jerarquía de pestañas inconsistente");
+                    while (branch.size() > level)
+                        branch.remove(branch.size() - 1);
+                    branch.add(new int[]{rs.getInt(1), rs.getInt(2)});
+                }
+            }
+        } catch (java.sql.SQLException e) {
+            throw new ModelException("Error consultando ancestros: " + e.getMessage());
+        }
+        if (targetLevel < 0 || targetLevel > branch.size())
+            throw new AuthException("Jerarquía de pestañas incompleta");
+        while (branch.size() > targetLevel)
+            branch.remove(branch.size() - 1);
+        if ((identities == null ? 0 : identities.size()) != branch.size())
+            throw new AuthException("El contexto debe contener exactamente las identidades ancestrales");
+        List<AncestorIdentity> result = new ArrayList<>();
+        for (int[] ancestor : branch) {
+            M_Table table = M_Table.get(info.getCtx(), ancestor[1]);
+            if (table == null || !identities.containsKey(ancestor[0]))
+                throw new AuthException("Falta contexto de una pestaña ancestral");
+            GenericRepository.TableSpec spec = genericRepository.resolveTableIdentity(info, table.getTableName());
+            Object[] identity = genericRepository.resolveIdentityValues(spec, identities.get(ancestor[0]));
+            result.add(new AncestorIdentity(ancestor[0], spec, identity));
+        }
+        return result;
+    }
+
+    /**
+     * Valida y bloquea la rama ancestral antes de operar sobre la pestaña destino.
+     * CORE solo garantiza un vínculo automático de una columna por nivel.
+     */
+    private Map<String, String> validateStructuredAncestors(UserInfo info, int targetTabId,
+            List<AncestorIdentity> ancestors, String trxName)
+            throws AuthException, ModelException, NotFoundException {
+        Map<String, String> context = new HashMap<>();
+        for (AncestorIdentity ancestor : ancestors) {
+            if (!ancestor.spec.hasLegacyNumericKey() || ancestor.spec.isView())
+                throw new AuthException("La pestaña ancestral no posee una identidad simple bloqueable: " + ancestor.tabId);
+        }
+        AncestorIdentity previous = null;
+        for (AncestorIdentity ancestor : ancestors) {
+            String key = ancestor.spec.getKeyColumns()[0];
+            Object value = ancestor.identity[0];
+            if (!(value instanceof Integer) || ((Integer) value) <= 0)
+                throw new AuthException("Identificador ancestral inválido");
+            if (key.equalsIgnoreCase("AD_Client_ID") || key.equalsIgnoreCase("AD_Org_ID")
+                    || key.equalsIgnoreCase("AD_Role_ID") || key.equalsIgnoreCase("AD_User_ID"))
+                throw new AuthException("La clave ancestral coincide con una variable de contexto reservada");
+            for (String existing : context.keySet()) {
+                if (existing.equalsIgnoreCase(key))
+                    throw new AuthException("CORE no permite representar inequívocamente las claves ancestrales repetidas");
+            }
+            lockRecordForWrite(ancestor.spec, ancestor.identity, trxName);
+            Map<String, Object> identity = new HashMap<>();
+            identity.put(key, value);
+            if (!genericRepository.retrieveRecord(info, ancestor.spec.getTableName(), identity, key).isPresent())
+                throw new AuthException("Registro ancestral inexistente o no accesible");
+            final AncestorIdentity immediateParent = previous;
+            withTab(info, ancestor.tabId, parentQuery(new HashMap<>(context)), (tab, windowNo) -> {
+                if (immediateParent != null)
+                    checkedStructuredLink(info, tab, immediateParent);
+                contextualTable(info, tab, windowNo, ancestor.spec, ancestor.identity, trxName);
+                return null;
+            });
+            if (previous != null)
+                verifyStructuredParentLink(info, ancestor.tabId, ancestor.spec, ancestor.identity, previous, trxName);
+            context.put(key, String.valueOf(value));
+            previous = ancestor;
+        }
+        if (previous != null)
+            resolveStructuredParentLink(info, targetTabId, previous);
+        return context;
+    }
+
+    private String resolveStructuredParentLink(UserInfo info, int childTabId, AncestorIdentity parent)
+            throws AuthException, ModelException {
+        String[] keys = parent.spec.getKeyColumns();
+        if (keys.length != 1)
+            throw new AuthException("CORE no garantiza vínculos con padres de identidad compuesta");
+        M_Table table = M_Table.get(info.getCtx(), parent.spec.getTableName());
+        if (table == null)
+            throw new AuthException("Metadatos del padre no disponibles");
+        String link = resolveParentLinkColumn(childTabId, table.getAD_Table_ID(), keys[0]);
+        // CORE interpreta los nombres terminados en _ID como números.
+        if (link.endsWith("_ID") && !(parent.identity[0] instanceof Number))
+            throw new AuthException("El vínculo alfanumérico no es compatible con el contexto de CORE");
+        return link;
+    }
+
+    private void verifyStructuredParentLink(UserInfo info, int childTabId, GenericRepository.TableSpec child,
+            Object[] childIdentity, AncestorIdentity parent, String trxName)
+            throws AuthException, ModelException {
+        String link = resolveStructuredParentLink(info, childTabId, parent);
+        String sql = "SELECT 1 FROM " + child.getTableName() + " WHERE "
+                + getParameterizedKeyWhereClause(child.getKeyColumns(), childIdentity) + " AND " + link + "=?";
+        try (PreparedStatement ps = DB.prepareStatement(sql, trxName)) {
+            for (int i = 0; i < childIdentity.length; i++)
+                ps.setObject(i + 1, childIdentity[i]);
+            ps.setObject(childIdentity.length + 1, parent.identity[0]);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next())
+                    throw new AuthException("El registro no pertenece al padre indicado");
+            }
+        } catch (java.sql.SQLException e) {
+            throw new ModelException("Error verificando relación padre-hijo: " + e.getMessage());
+        }
+    }
+
+    /** Alta contextual por identidad completa, sin modificar el contrato histórico. */
+    public Map<String, Object> insertTabRecordByIdentity(UserInfo info, int tabId,
+            Map<Integer, ? extends Map<String, ?>> ancestors, Map<String, Object> values)
+            throws ModelException, NotFoundException, AuthException {
+        if (values == null || values.isEmpty())
+            throw new ModelException("Debe indicar los valores del nuevo registro");
+        return inCoreTransaction(trxName -> {
+            List<AncestorIdentity> branch = resolveAncestorIdentities(info, tabId, ancestors, trxName);
+            Map<String, String> context = validateStructuredAncestors(info, tabId, branch, trxName);
+            return withTab(info, tabId, parentQuery(context), (tab, windowNo) -> {
+                validateTabWrite(info, tabId, true);
+                GenericRepository.TableSpec spec = genericRepository.resolveTableIdentity(info, tab.getQueryDefinition().getTableName());
+                AncestorIdentity parent = structuredParent(tab, branch);
+                Map<String, Object> insertValues = new HashMap<>(values);
+                if (parent != null) {
+                    String link = checkedStructuredLink(info, tab, parent);
+                    rejectParentField(values, link);
+                    insertValues.put(link, parent.identity[0]);
+                }
+                Map<String, Object> created = genericRepository.insertRecordByIdentity(info, spec.getTableName(), insertValues, trxName);
+                Object[] id = genericRepository.resolveIdentityValues(spec, created);
+                contextualTable(info, tab, windowNo, spec, id, trxName);
+                if (parent != null)
+                    verifyStructuredParentLink(info, tabId, spec, id, parent, trxName);
+                return created;
+            });
+        });
+    }
+
+    public void updateTabRecordByIdentity(UserInfo info, int tabId, Map<String, ?> identity,
+            Map<Integer, ? extends Map<String, ?>> ancestors, Map<String, Object> values)
+            throws ModelException, NotFoundException, AuthException {
+        if (values == null || values.isEmpty())
+            throw new ModelException("Debe indicar al menos un campo para actualizar");
+        writeExistingTabRecordByIdentity(info, tabId, identity, ancestors, values, false);
+    }
+
+    public void deleteTabRecordByIdentity(UserInfo info, int tabId, Map<String, ?> identity,
+            Map<Integer, ? extends Map<String, ?>> ancestors)
+            throws ModelException, NotFoundException, AuthException {
+        writeExistingTabRecordByIdentity(info, tabId, identity, ancestors, null, true);
+    }
+
+    private void writeExistingTabRecordByIdentity(UserInfo info, int tabId, Map<String, ?> identity,
+            Map<Integer, ? extends Map<String, ?>> ancestors, Map<String, Object> values, boolean deleting)
+            throws ModelException, NotFoundException, AuthException {
+        inCoreTransaction(trxName -> {
+            List<AncestorIdentity> branch = resolveAncestorIdentities(info, tabId, ancestors, trxName);
+            Map<String, String> context = validateStructuredAncestors(info, tabId, branch, trxName);
+            return withTab(info, tabId, parentQuery(context), (tab, windowNo) -> {
+                checkTabWritable(tabId);
+                GenericRepository.TableSpec spec = genericRepository.resolveTableIdentity(info, tab.getQueryDefinition().getTableName());
+                if (spec.isView())
+                    throw new AuthException("No se permite escribir sobre una vista");
+                AncestorIdentity parent = structuredParent(tab, branch);
+                Object[] id = genericRepository.resolveIdentityValues(spec, identity);
+                if (parent != null) {
+                    String link = checkedStructuredLink(info, tab, parent);
+                    if (!deleting)
+                        rejectParentField(values, link);
+                }
+                lockRecordForWrite(spec, id, trxName);
+                contextualTable(info, tab, windowNo, spec, id, trxName);
+                if (parent != null)
+                    verifyStructuredParentLink(info, tabId, spec, id, parent, trxName);
+                if (deleting) {
+                    if (!spec.supportsIdentityDelete())
+                        throw new ModelException("Eliminación contextual no habilitada para esta identidad");
+                    genericRepository.deleteRecord(info, spec.getTableName(), identity, trxName);
+                } else {
+                    genericRepository.updateRecord(info, spec.getTableName(), identity, values, trxName);
+                    contextualTable(info, tab, windowNo, spec, id, trxName);
+                    if (parent != null)
+                        verifyStructuredParentLink(info, tabId, spec, id, parent, trxName);
+                }
+                return null;
+            });
+        });
+    }
+
+    private AncestorIdentity structuredParent(MTab tab, List<AncestorIdentity> branch) throws AuthException {
+        if (tab.getTabLevel() != branch.size() || (tab.isDetail() && branch.isEmpty()))
+            throw new AuthException("Contexto ancestral incompatible con la pestaña");
+        return branch.isEmpty() ? null : branch.get(branch.size() - 1);
+    }
+
+    private String checkedStructuredLink(UserInfo info, MTab tab, AncestorIdentity parent)
+            throws AuthException, ModelException {
+        String link = resolveStructuredParentLink(info, tab.getAD_Tab_ID(), parent);
+        if (!link.equalsIgnoreCase(tab.getLinkColumnName()))
+            throw new AuthException("El vínculo validado no coincide con el vínculo efectivo de CORE");
+        return link;
+    }
+
+    private void rejectParentField(Map<String, Object> values, String link) throws AuthException {
+        for (String field : values.keySet()) {
+            if (link.equalsIgnoreCase(field))
+                throw new AuthException("La referencia al padre debe provenir exclusivamente del contexto validado");
         }
     }
 
@@ -509,18 +776,19 @@ public class WindowRecordRepository extends AbstractRepository {
         } catch (java.sql.SQLException e) {
             throw new ModelException("Error resolviendo vínculo explícito: " + e.getMessage());
         }
-        // Sin override explícito, no elegir arbitrariamente entre varias
-        // columnas IsParent: la relación debe ser única y coincidir con la PK.
+        // Solo considerar columnas IsParent homónimas a la clave del padre.
+        // Otras columnas IsParent pueden integrar la identidad del hijo.
         sql = "SELECT c.ColumnName FROM AD_Tab t "
                 + "JOIN AD_Column c ON c.AD_Table_ID=t.AD_Table_ID "
-                + "WHERE t.AD_Tab_ID=? AND c.IsActive='Y' AND c.IsParent='Y'";
+                + "WHERE t.AD_Tab_ID=? AND c.IsActive='Y' AND c.IsParent='Y' AND UPPER(c.ColumnName)=UPPER(?)";
         String candidate = null;
         try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
             ps.setInt(1, tabId);
+            ps.setString(2, parentKey);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     if (candidate != null)
-                        throw new AuthException("La pestaña tiene múltiples columnas IsParent sin vínculo explícito");
+                        throw new AuthException("La pestaña tiene múltiples columnas IsParent coincidentes con la clave del padre");
                     candidate = rs.getString(1);
                 }
             }
@@ -592,13 +860,21 @@ public class WindowRecordRepository extends AbstractRepository {
      */
     private void lockRecordForWrite(GenericRepository.TableSpec spec, int recordId,
             String trxName) throws ModelException, AuthException {
-        String sql = "SELECT " + spec.getKeyColumn() + " FROM " + spec.getTableName()
-                + " WHERE " + spec.getKeyColumn() + "=? FOR UPDATE";
+        lockRecordForWrite(spec, new Object[]{recordId}, trxName);
+    }
+
+    private void lockRecordForWrite(GenericRepository.TableSpec spec, Object[] identity, String trxName)
+            throws ModelException, AuthException {
+        String sql = "SELECT 1 FROM " + spec.getTableName() + " WHERE "
+                + getParameterizedKeyWhereClause(spec.getKeyColumns(), identity) + " FOR UPDATE";
         try (PreparedStatement ps = DB.prepareStatement(sql, trxName)) {
-            ps.setInt(1, recordId);
+            for (int i = 0; i < identity.length; i++)
+                ps.setObject(i + 1, identity[i]);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next())
                     throw new AuthException("El registro no existe o no está disponible para modificar");
+                if (rs.next())
+                    throw new ModelException("La identidad no identifica un único registro");
             }
         } catch (java.sql.SQLException e) {
             throw new ModelException("Error bloqueando registro para escritura: " + e.getMessage());
@@ -609,14 +885,24 @@ public class WindowRecordRepository extends AbstractRepository {
             int windowNo, int recordId, String trxName) throws ModelException, NotFoundException, AuthException {
         GenericRepository.TableSpec spec = genericRepository.resolveTable(
                 info, tab.getQueryDefinition().getTableName());
+        return contextualTable(info, tab, windowNo, spec, new Object[]{recordId}, trxName);
+    }
+
+    private GenericRepository.TableSpec contextualTable(UserInfo info, MTab tab, int windowNo,
+            GenericRepository.TableSpec spec, Object[] identity, String trxName) throws ModelException, AuthException {
+        if (!spec.getTableName().equalsIgnoreCase(tab.getQueryDefinition().getTableName()))
+            throw new AuthException("La identidad no corresponde a la tabla efectiva de la pestaña");
         SafeQueryFilter.Compiled filter = validateFilter(info, spec, null);
         String sql = "SELECT 1 FROM (" + buildBaseSelect(info, tab, windowNo, spec, filter)
-                + ") contextual WHERE contextual." + spec.getKeyColumn() + "=?";
+                + ") contextual WHERE " + getParameterizedKeyWhereClause(spec.getKeyColumns(), identity);
         try (PreparedStatement ps = DB.prepareStatement(sql, trxName)) {
-            ps.setInt(1, recordId);
+            for (int i = 0; i < identity.length; i++)
+                ps.setObject(i + 1, identity[i]);
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next())
                     throw new AuthException("El registro no pertenece al contexto accesible de la pestaña");
+                if (rs.next())
+                    throw new ModelException("La identidad no identifica un único registro contextual");
             }
         } catch (java.sql.SQLException e) {
             throw new ModelException("Error verificando pertenencia a la pestaña: " + e.getMessage());
@@ -630,7 +916,7 @@ public class WindowRecordRepository extends AbstractRepository {
             throws ModelException, NotFoundException, AuthException {
 
         MTabQueryDefinition definition = tab.getQueryDefinition();
-        GenericRepository.TableSpec table = genericRepository.resolveTable(info, definition.getTableName());
+        GenericRepository.TableSpec table = genericRepository.resolveTableIdentity(info, definition.getTableName());
 
         SafeQueryFilter.Compiled filter = validateFilter(info, table, query != null ? query.getFilter() : null);
         String sql = buildBaseSelect(info, tab, windowNo, table, filter);
@@ -646,9 +932,12 @@ public class WindowRecordRepository extends AbstractRepository {
                     info.getCtx(), windowNo, definition.getOrderByClause());
         }
 
-        if (orderBy != null && !orderBy.trim().isEmpty()) {
-            sql += " ORDER BY " + orderBy;
-        }
+        java.util.StringJoiner stableOrder = new java.util.StringJoiner(", ");
+        if (orderBy != null && !orderBy.trim().isEmpty())
+            stableOrder.add(orderBy);
+        for (String key : table.getKeyColumns())
+            stableOrder.add(table.getTableName() + "." + key);
+        sql += " ORDER BY " + stableOrder;
 
         int limit = query != null && query.getLimit() != null ? query.getLimit() : DEFAULT_LIMIT;
         int page = query != null && query.getPage() != null ? query.getPage() : 1;
@@ -660,10 +949,11 @@ public class WindowRecordRepository extends AbstractRepository {
             page = 1;
         }
 
-        int offset = (page - 1) * limit;
+        long offset = (page - 1L) * limit;
         sql += " LIMIT " + limit + " OFFSET " + offset;
 
-        List<Integer> ids = new ArrayList<>();
+        String[] keys = table.getKeyColumns();
+        List<Object[]> ids = new ArrayList<>();
         PreparedStatement statement = null;
         ResultSet result = null;
 
@@ -673,7 +963,10 @@ public class WindowRecordRepository extends AbstractRepository {
             result = statement.executeQuery();
 
             while (result.next()) {
-                ids.add(result.getInt(1));
+                Object[] identity = new Object[keys.length];
+                for (int i = 0; i < keys.length; i++)
+                    identity[i] = result.getObject(i + 1);
+                ids.add(identity);
             }
         } catch (Exception e) {
             throw new ModelException(
@@ -684,10 +977,17 @@ public class WindowRecordRepository extends AbstractRepository {
 
         List<GenericRecord> records = new ArrayList<>();
         String fields = query != null ? query.getFields() : null;
+        if (fields != null && table.hasLegacyNumericKey())
+            fields = fields + "," + table.getKeyColumn();
 
-        for (Integer id : ids) {
-            loadRecordFromPO(info, table.getTableName(), table.getKeyColumn(), id, null, fields)
-                    .ifPresent(values -> records.add(toGenericRecord(values)));
+        for (Object[] id : ids) {
+            if (table.hasLegacyNumericKey()) {
+                loadRecordFromPO(info, table.getTableName(), table.getKeyColumn(), ((Number) id[0]).intValue(), null, fields)
+                        .ifPresent(values -> records.add(toGenericRecord(values)));
+            } else {
+                loadRecordFromPO(info, table.getTableName(), keys, id, null, fields)
+                        .ifPresent(values -> records.add(toGenericRecord(values)));
+            }
         }
 
         return records;
@@ -697,10 +997,10 @@ public class WindowRecordRepository extends AbstractRepository {
     /* =========================== Count =========================== */
 
     private int countRecords(UserInfo info, MTab tab, int windowNo, WindowRecordQuery query)
-            throws ModelException, NotFoundException {
+            throws ModelException, NotFoundException, AuthException {
 
         MTabQueryDefinition definition = tab.getQueryDefinition();
-        GenericRepository.TableSpec table = genericRepository.resolveTable(info, definition.getTableName());
+        GenericRepository.TableSpec table = genericRepository.resolveTableIdentity(info, definition.getTableName());
 
         /*
          * Mismo universo que retrieveRecords(), pero sin ORDER BY
@@ -731,7 +1031,7 @@ public class WindowRecordRepository extends AbstractRepository {
 
     private String buildBaseSelect(UserInfo info, MTab tab, int windowNo,
                                    GenericRepository.TableSpec table, SafeQueryFilter.Compiled userFilter)
-            throws ModelException {
+            throws ModelException, AuthException {
 
         MTabQueryDefinition definition = tab.getQueryDefinition();
 
@@ -746,8 +1046,10 @@ public class WindowRecordRepository extends AbstractRepository {
          * El filtro HTTP es input externo y por eso sí se valida.
          */
         StringBuilder sql = new StringBuilder();
-        sql.append("SELECT ").append(table.getTableName()).append(".").append(table.getKeyColumn())
-                .append(" FROM ").append(table.getTableName());
+        java.util.StringJoiner projection = new java.util.StringJoiner(", ");
+        for (String key : table.getKeyColumns())
+            projection.add(table.getTableName() + "." + key);
+        sql.append("SELECT ").append(projection).append(" FROM ").append(table.getTableName());
 
         boolean hasWhere = false;
 
@@ -764,6 +1066,12 @@ public class WindowRecordRepository extends AbstractRepository {
             sql.append(hasWhere ? " AND (" : " WHERE (").append(userFilter.sql).append(")");
         }
 
+        if (!table.hasLegacyNumericKey()) {
+            if (!info.hasRole())
+                throw new AuthException("Se requiere un rol para recuperar identidades no convencionales");
+            sql.append(hasWhere || !userFilter.values.isEmpty() || !"1=1".equals(userFilter.sql)
+                    ? " AND (" : " WHERE (").append(filterByRole(info, table.getTableName())).append(")");
+        }
         return MQueryPreparation.applyReadAccess(
                 info.getCtx(), sql.toString(), definition.getTableName());
     }

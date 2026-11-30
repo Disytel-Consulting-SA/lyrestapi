@@ -116,6 +116,34 @@ public abstract class AbstractRepository {
         return ClientOrgAuth.validate(info, aPO);
     }
 
+    /**
+     * Recupera un PO mediante columnas clave explicitas, sin modificar el estado del repositorio.
+     * Los nombres de columna deben provenir de la metadata de la tabla.
+     */
+    protected PO getPO(UserInfo info, String tableName, String[] keyColumns, Object[] id, String trxName) throws AuthException {
+        String whereClause = getParameterizedKeyWhereClause(keyColumns, id);
+        M_Table table = M_Table.get(getCtx(info), tableName);
+        return ClientOrgAuth.validate(info, table.getPO(whereClause, id, trxName));
+    }
+
+    /** Construye la condicion parametrizada para una identidad simple o compuesta. */
+    protected String getParameterizedKeyWhereClause(String[] keyColumns, Object[] id) {
+        if (keyColumns == null || keyColumns.length == 0 || id == null || id.length != keyColumns.length)
+            throw new IllegalArgumentException("La cantidad de valores debe coincidir con la cantidad de columnas de la PK");
+
+        StringJoiner where = new StringJoiner(" AND ");
+        Set<String> columns = new HashSet<>();
+        for (int i = 0; i < keyColumns.length; i++) {
+            String column = keyColumns[i];
+            if (column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*") || !columns.add(column.toLowerCase(Locale.ROOT)))
+                throw new IllegalArgumentException("Columna clave invalida o duplicada: " + column);
+            if (id[i] == null)
+                throw new IllegalArgumentException("El valor de la columna clave " + column + " no puede ser nulo");
+            where.add(column + "=?");
+        }
+        return where.toString();
+    }
+
     /** Arma el string conteniendo el whereClause para casos de PK con multi-columnas
      * @param id valores de las columnas identificadoras
      */
@@ -408,6 +436,11 @@ public abstract class AbstractRepository {
      * @param keyColumns columnas clave a recuperar, o null para usar las de la entidad
      */
     protected <T> List<T> retrieveAllEntities(UserInfo info, String tableName, String[] keyColumns, RetrieveEntityInterface iface, QueryParams params) throws ModelException, AuthException {
+        return retrieveAllEntities(info, tableName, keyColumns, iface, params, false);
+    }
+
+    /** Permite ordenar por identidad completa sin alterar los listados históricos. */
+    protected <T> List<T> retrieveAllEntities(UserInfo info, String tableName, String[] keyColumns, RetrieveEntityInterface iface, QueryParams params, boolean stableOrder) throws ModelException, AuthException {
         List<T> retVal = new ArrayList<>();
         if (params == null)
             params = new QueryParams();
@@ -423,6 +456,9 @@ public abstract class AbstractRepository {
         long offset = (long) limit * (page - 1L);
         String[] keys = keyColumns != null ? keyColumns : pkColumns == null
                 ? new String[]{tableName + "_ID"} : pkColumns;
+
+        if (stableOrder)
+            sort = appendIdentityOrder(info, tableName, sort, keys);
 
         String sql = "SELECT " + String.join(",", keys) + " FROM " + tableName
                 + " WHERE (" + filter.sql + ") AND (" + filterByRole(info, tableName) + ")"
@@ -510,6 +546,25 @@ public abstract class AbstractRepository {
     private SafeQueryFilter.Compiled compileHttpFilter(UserInfo info, String tableName, String filter)
             throws ModelException {
         return SafeQueryFilter.compile(filter, queryColumns(info, tableName), derivedFilterColumns());
+    }
+
+    /** Completa un ORDER BY previamente validado con las columnas clave faltantes. */
+    private String appendIdentityOrder(UserInfo info, String tableName, String sort, String[] keys) throws ModelException {
+        Set<String> ordered = new HashSet<>();
+        if (!sort.isEmpty()) {
+            for (String item : sort.substring(" ORDER BY ".length()).split(","))
+                ordered.add(item.trim().split("\\s+")[0].toLowerCase(Locale.ROOT));
+        }
+        Map<String, String> columns = queryColumns(info, tableName);
+        StringBuilder result = new StringBuilder(sort);
+        for (String key : keys) {
+            String canonical = columns.get(key.toLowerCase(Locale.ROOT));
+            if (canonical == null)
+                throw new ModelException("Columna clave no permitida para ordenamiento");
+            if (ordered.add(canonical.toLowerCase(Locale.ROOT)))
+                result.append(result.length() == 0 ? " ORDER BY " : ", ").append(canonical).append(" ASC");
+        }
+        return result.toString();
     }
 
     private String validateHttpSort(UserInfo info, String tableName, String sort) throws ModelException {
@@ -652,6 +707,24 @@ public abstract class AbstractRepository {
         return retValue.toString().substring(0, retValue.toString().length()-1);
     }
 
+    /** Recupera la identidad del PO conservando los nombres y tipos de sus columnas clave. */
+    protected Map<String, Object> getRecordIdentity(PO aPO, String[] keyColumns) {
+        if (aPO == null || keyColumns == null || keyColumns.length == 0)
+            throw new IllegalArgumentException("Se requiere un PO y sus columnas clave");
+
+        Map<String, Object> identity = new LinkedHashMap<>();
+        Set<String> columns = new HashSet<>();
+        for (String column : keyColumns) {
+            if (column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*") || !columns.add(column.toLowerCase(Locale.ROOT)))
+                throw new IllegalArgumentException("Columna clave invalida o duplicada: " + column);
+            Object value = aPO.get_Value(column);
+            if (value == null)
+                throw new IllegalArgumentException("El valor de la columna clave " + column + " no puede ser nulo");
+            identity.put(column, value);
+        }
+        return identity;
+    }
+
     protected String formatClause(String str) {
         return str.replace("\"", "").replace("--", "").replace(";", "");
     }
@@ -753,7 +826,6 @@ public abstract class AbstractRepository {
      * @return un optional con el registro, vacio si no existe
      */
     protected Optional<Map<String, Object>> loadRecordFromPO(UserInfo info, String tableName, String keyColumn, int id, String trxName, String filterFields) throws ModelException, AuthException {
-        Set<String> includeFields = getFilterFields(filterFields);
         M_Table table = M_Table.get(getCtx(info), tableName);
         // getPO(int) interpreta ID=0 como registro nuevo, aunque puede ser un registro valido de sistema (ver getPO),
         // y PO.load(int) asume que la clave es NOMBRETABLA_ID, lo cual no se cumple en las vistas (RV_BPartner usa
@@ -763,6 +835,24 @@ public abstract class AbstractRepository {
         if (aPO == null || (aPO.getID() == 0 && id != 0))
             return Optional.empty();
 
+        return Optional.of(toGenericRecord(info, table, aPO, filterFields));
+    }
+
+    /** Recupera un registro mediante una identidad explicita simple o compuesta. */
+    protected Optional<Map<String, Object>> loadRecordFromPO(UserInfo info, String tableName, String[] keyColumns, Object[] id, String trxName, String filterFields) throws ModelException, AuthException {
+        PO aPO = getPO(info, tableName, keyColumns, id, trxName);
+        if (aPO == null)
+            return Optional.empty();
+        Map<String, Object> record = toGenericRecord(info, M_Table.get(getCtx(info), tableName), aPO, filterFields);
+        // La proyección de campos no puede eliminar componentes de la identidad.
+        for (Map.Entry<String, Object> key : getRecordIdentity(aPO, keyColumns).entrySet())
+            record.put(key.getKey().toLowerCase(java.util.Locale.ROOT), key.getValue());
+        return Optional.of(record);
+    }
+
+    /** Transforma un PO recuperado en un registro generico, independientemente de su clave. */
+    private Map<String, Object> toGenericRecord(UserInfo info, M_Table table, PO aPO, String filterFields) throws ModelException, AuthException {
+        Set<String> includeFields = getFilterFields(filterFields);
         Map<String, Object> record = new LinkedHashMap<>();
         List<Propertiesmap> referencedValues = new ArrayList<>();
         boolean includeReferencedValues = useReferencedValues(info) &&
@@ -783,7 +873,7 @@ public abstract class AbstractRepository {
         }
         if (!referencedValues.isEmpty())
             record.put(REFERENCED_VALUES_PROPERTY, referencedValues);
-        return Optional.of(record);
+        return record;
     }
 
     /** Nomina de columnas que no deben incluirse en el entity a ser cargado a partir de un PO */
@@ -937,6 +1027,11 @@ public abstract class AbstractRepository {
      * @param source el map con los valores a volcar, indexado por nombre de columna (exacto o normalizado)
      */
     protected void loadPOFromMap(UserInfo info, PO aPO, Map<?, ?> source, boolean ignoreNulls, boolean inserting) throws ModelException {
+        loadPOFromMap(info, aPO, source, ignoreNulls, inserting, Collections.emptySet());
+    }
+
+    /** Permite cargar claves asignadas por el cliente exclusivamente durante el alta explicita. */
+    private void loadPOFromMap(UserInfo info, PO aPO, Map<?, ?> source, boolean ignoreNulls, boolean inserting, Set<String> assignedKeys) throws ModelException {
         String tableName = aPO.get_TableName();
         SchemaUtils.ColumnResolver columnResolver = schemaUtils.getColumnResolver(tableName, getCtx(info));
         // Validar todas las claves antes de volcar valor alguno, para informar todos los errores juntos
@@ -953,7 +1048,7 @@ public abstract class AbstractRepository {
                 unknownKeys.add(key);
                 continue;
             }
-            if (aColumn.isKey())
+            if (aColumn.isKey() && !assignedKeys.contains(aColumn.getColumnName().toLowerCase(Locale.ROOT)))
                 continue;
             if (aColumn.isVirtualColumn())
                 invalidKeys.add(key + " (columna virtual)");
@@ -1140,6 +1235,33 @@ public abstract class AbstractRepository {
         if (aPO == null || aPO.getID() == 0) {
             throw new NotFoundException();
         }
+        updateLoadedEntity(info, aPO, source, ignoreNulls);
+    }
+
+    /** Actualiza un PO recuperado mediante una identidad explicita, sin modificar su PK. */
+    protected void updateEntity(UserInfo info, String tableName, String[] keyColumns, Object[] id, Map<?, ?> source, boolean ignoreNulls, String trxName) throws ModelException, NotFoundException, AuthException {
+        PO aPO = getPO(info, tableName, keyColumns, id, trxName);
+        if (aPO == null)
+            throw new NotFoundException();
+        validateExplicitWriteIdentity(aPO, keyColumns);
+        SchemaUtils.ColumnResolver resolver = schemaUtils.getColumnResolver(tableName, getCtx(info));
+        for (Object key : source.keySet()) {
+            M_Column column = resolver.resolve(String.valueOf(key));
+            if (column != null && Arrays.stream(keyColumns).anyMatch(k -> k.equalsIgnoreCase(column.getColumnName())))
+                throw new ModelException("No se puede modificar la columna clave " + column.getColumnName());
+        }
+        updateLoadedEntity(info, aPO, source, ignoreNulls);
+    }
+
+    /** Evita operaciones que CORE podria interpretar como altas o eliminaciones sin efecto. */
+    private void validateExplicitWriteIdentity(PO aPO, String[] keyColumns) throws ModelException {
+        Map<String, Object> identity = getRecordIdentity(aPO, keyColumns);
+        Object first = identity.values().iterator().next();
+        if (first instanceof Number && new BigDecimal(first.toString()).signum() == 0)
+            throw new ModelException("No se admite escritura con el primer componente de la clave igual a cero");
+    }
+
+    private void updateLoadedEntity(UserInfo info, PO aPO, Object source, boolean ignoreNulls) throws ModelException, AuthException {
         if (source instanceof Map)
             ClientOrgAuth.validateWrite(info, aPO, true);
         loadPOInitialValues(info, aPO, false);
@@ -1159,13 +1281,32 @@ public abstract class AbstractRepository {
      * @return un String conteniendo el ID del objeto persistido
      */
     protected String insertEntity(UserInfo info, String tableName, Object source, String trxName) throws ModelException, AuthException {
+        return getID(insertLoadedEntity(info, tableName, source, trxName, null, false));
+    }
+
+    /** Inserta un registro y retorna su identidad estructurada. */
+    protected Map<String, Object> insertEntity(UserInfo info, String tableName, String[] keyColumns, boolean generatedKey, Map<?, ?> source, String trxName) throws ModelException, AuthException {
+        if (keyColumns == null || keyColumns.length == 0 || (generatedKey && keyColumns.length != 1))
+            throw new IllegalArgumentException("Definicion de clave invalida");
+        return getRecordIdentity(insertLoadedEntity(info, tableName, source, trxName, keyColumns, generatedKey), keyColumns);
+    }
+
+    private PO insertLoadedEntity(UserInfo info, String tableName, Object source, String trxName, String[] keyColumns, boolean generatedKey) throws ModelException, AuthException {
         M_Table table = M_Table.get(getCtx(info), tableName);
         PO aPO = table == null ? null : table.getPO(0, trxName);
         if (aPO == null) {
             throw new ModelException("No se pudo crear un registro nuevo para " + tableName);
         }
         loadPOInitialValues(info, aPO, true);
-        loadPOFromEntity(info, aPO, source, false, true);
+        if (keyColumns != null && !generatedKey) {
+            Set<String> assignedKeys = new HashSet<>();
+            for (String column : keyColumns)
+                assignedKeys.add(column.toLowerCase(Locale.ROOT));
+            loadPOFromMap(info, aPO, (Map<?, ?>) source, false, true, assignedKeys);
+            getRecordIdentity(aPO, keyColumns);
+        } else {
+            loadPOFromEntity(info, aPO, source, false, true);
+        }
         if (source instanceof Map)
             ClientOrgAuth.validateWrite(info, aPO, false);
         // Se especificó una organizacion adecuada perteneciente a la compañía?
@@ -1174,7 +1315,7 @@ public abstract class AbstractRepository {
         }
         if (!aPO.save())
             throw new ModelException(parseErrorMsg(CLogger.retrieveErrorAsString()));
-        return getID(aPO);
+        return aPO;
     }
 
     /**
@@ -1197,6 +1338,17 @@ public abstract class AbstractRepository {
             throw new NotFoundException();
         if (this instanceof GenericRepository)
             ClientOrgAuth.validateWrite(info, aPO, true);
+        if (!aPO.delete(false))
+            throw new ModelException(parseErrorMsg(CLogger.retrieveErrorAsString()));
+    }
+
+    /** Elimina un PO recuperado mediante una identidad explicita simple o compuesta. */
+    protected void deleteEntity(UserInfo info, String tableName, String[] keyColumns, Object[] id, String trxName) throws ModelException, NotFoundException, AuthException {
+        PO aPO = getPO(info, tableName, keyColumns, id, trxName);
+        if (aPO == null)
+            throw new NotFoundException();
+        validateExplicitWriteIdentity(aPO, keyColumns);
+        ClientOrgAuth.validateWrite(info, aPO, true);
         if (!aPO.delete(false))
             throw new ModelException(parseErrorMsg(CLogger.retrieveErrorAsString()));
     }

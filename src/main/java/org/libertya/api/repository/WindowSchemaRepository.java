@@ -75,7 +75,7 @@ public class WindowSchemaRepository {
             return pkColumns != null ? Arrays.asList(pkColumns) : Arrays.asList(tableName + "_ID");
         }
 
-        return genericSpec != null ? Arrays.asList(genericSpec.getKeyColumn()) : null;
+        return genericSpec != null ? Arrays.asList(genericSpec.getKeyColumns()) : null;
     }
 
     /**
@@ -370,11 +370,23 @@ public class WindowSchemaRepository {
                             dataEndpointError = ex.getMessage();
                         }
                     }
+                    // La identidad de diccionario es independiente del soporte
+                    // del endpoint genérico histórico (que requiere una clave numérica).
+                    GenericRepository.TableSpec identitySpec = genericSpec;
+                    if (identitySpec == null && info != null) {
+                        try {
+                            identitySpec = genericRepository.resolveTableIdentity(info, tableName);
+                        } catch (org.libertya.api.exception.ModelException | org.libertya.api.exception.NotFoundException ex) {
+                            // Conservar el diagnóstico de disponibilidad del endpoint histórico.
+                        }
+                    }
                     // El endpoint específico conserva prioridad. El fallback
                     // genérico se resuelve por operación en resolveCrudEndpoints,
                     // sin sustituir el endpoint declarado para la tabla.
                     if (dataEndpoint == null && genericSpec != null)
                         dataEndpoint = "/v1.0/generic/" + genericSpec.getTableName();
+                    else if (dataEndpoint == null && identitySpec != null)
+                        dataEndpoint = "/v1.0/genericidentity/" + identitySpec.getTableName();
 
                     boolean readOnly = "Y".equals(rs.getString("tab_isreadonly"));
                     boolean insertRecord = "Y".equals(rs.getString("tab_isinsertrecord"));
@@ -395,7 +407,7 @@ public class WindowSchemaRepository {
                             .dataEndpointError(dataEndpoint == null ? dataEndpointError : null)
                             .createEndpoint(createEndpoint)
                             .crudEndpoints(resolveCrudEndpoints(info, dataEndpoint, createEndpoint, genericSpec, readOnly, insertRecord))
-                            .pkColumns(getPkColumns(tableName, dataEndpoint, genericSpec));
+                            .pkColumns(getPkColumns(tableName, dataEndpoint, identitySpec));
 
                     /*
                      * Padre estructural:
@@ -469,6 +481,7 @@ public class WindowSchemaRepository {
                 /*
                  * Resolver relaciones master/detail.
                  */
+                filterVisibleTabs(info, windowId, schema);
                 resolveLinkColumns(schema, explicitLinkColumns);
                 resolveContextualCrudEndpoints(info, schema, explicitLinkColumns);
 
@@ -498,6 +511,62 @@ public class WindowSchemaRepository {
             );
         } finally {
             DB.close(rs, ps);
+        }
+    }
+
+    /**
+     * Utiliza la misma construcción de ventana que las lecturas contextuales.
+     * Conserva la jerarquía original y descarta ramas cuyo padre no es visible.
+     */
+    private void filterVisibleTabs(UserInfo info, int windowId, WindowSchema schema) {
+        if (info == null || !info.hasRole() || schema.getTabs() == null) return;
+
+        Properties ctx = new Properties();
+        ctx.putAll(info.getCtx());
+        Set<Integer> visible = new HashSet<>();
+        org.openXpertya.model.MWindowVO vo = org.openXpertya.model.MWindowVO.create(ctx, 1, windowId);
+        if (vo != null) {
+            org.openXpertya.model.MWindow window = new org.openXpertya.model.MWindow(vo);
+            try {
+                Map<Integer, WindowSchemaTab> schemaTabs = new HashMap<>();
+                for (WindowSchemaTab tab : schema.getTabs())
+                    schemaTabs.put(tab.getAdTabId(), tab);
+
+                for (int i = 0; i < window.getTabCount(); i++) {
+                    org.openXpertya.model.MTab coreTab = window.getTab(i);
+                    visible.add(coreTab.getAD_Tab_ID());
+                    WindowSchemaTab schemaTab = schemaTabs.get(coreTab.getAD_Tab_ID());
+                    if (schemaTab == null || schemaTab.getFields() == null)
+                        continue;
+
+                    Map<Integer, org.openXpertya.model.MField> coreFields = new HashMap<>();
+                    for (org.openXpertya.model.MField coreField : coreTab.getFields())
+                        coreFields.put(coreField.getAD_Field_ID(), coreField);
+
+                    for (WindowSchemaField field : schemaTab.getFields()) {
+                        org.openXpertya.model.MField coreField = coreFields.get(field.getAdFieldId());
+                        // Sin evaluar DisplayLogic: la visibilidad dinámica se resuelve
+                        // por separado en WindowFieldStateEngine para cada registro.
+                        if (coreField != null)
+                            field.ismandatory(coreField.isMandatory(false));
+                    }
+                }
+            } finally {
+                window.dispose();
+                org.openXpertya.util.Env.clearWinContext(ctx, 1);
+            }
+        }
+
+        Set<Integer> retained = new HashSet<>();
+        Iterator<WindowSchemaTab> iterator = schema.getTabs().iterator();
+        while (iterator.hasNext()) {
+            WindowSchemaTab tab = iterator.next();
+            if (!visible.contains(tab.getAdTabId()) || (tab.getTablevel() > 0
+                    && !retained.contains(tab.getParentAdTabId()))) {
+                iterator.remove();
+            } else {
+                retained.add(tab.getAdTabId());
+            }
         }
     }
 
@@ -611,10 +680,11 @@ public class WindowSchemaRepository {
         if (tableId == null || parentKey == null)
             return false;
         String sql = "SELECT ColumnName FROM AD_Column WHERE AD_Table_ID=? "
-                + "AND IsActive='Y' AND IsParent='Y'";
+                + "AND IsActive='Y' AND IsParent='Y' AND UPPER(ColumnName)=UPPER(?)";
         String candidate = null;
         try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
             ps.setInt(1, tableId);
+            ps.setString(2, parentKey);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     if (candidate != null)
@@ -655,7 +725,11 @@ public class WindowSchemaRepository {
                     String parentKey = parent.getPkColumns().get(0);
                     // parentValues identifica ancestros por nombre de PK:
                     // dos ancestros con la misma PK serían ambiguos.
-                    relationSupported = keys.add(parentKey.toLowerCase(Locale.ROOT));
+                    relationSupported = !"AD_Client_ID".equalsIgnoreCase(parentKey)
+                            && !"AD_Org_ID".equalsIgnoreCase(parentKey)
+                            && !"AD_Role_ID".equalsIgnoreCase(parentKey)
+                            && !"AD_User_ID".equalsIgnoreCase(parentKey)
+                            && keys.add(parentKey.toLowerCase(Locale.ROOT));
                 }
                 if (relationSupported) {
                     String parentKey = parent.getPkColumns().get(0);
@@ -666,12 +740,21 @@ public class WindowSchemaRepository {
                         // El backend consulta AD_Column completo, no solo
                         // los campos presentes en el formulario AD_Field.
                         relationSupported = hasUniqueParentColumn(tab.getAdTableId(), parentKey);
+                        if (relationSupported)
+                            tab.linkColumnname(parentKey);
                     }
                 }
             }
-            GenericRepository.TableSpec spec = resolveGenericFallback(info, tab.getTablename());
+            GenericRepository.TableSpec spec = null;
+            if (info != null) {
+                try {
+                    spec = genericRepository.resolveTableIdentity(info, tab.getTablename());
+                } catch (org.libertya.api.exception.ModelException | org.libertya.api.exception.NotFoundException ex) {
+                    // Sin identidad verificable no se anuncian escrituras.
+                }
+            }
             boolean writable = relationSupported && spec != null
-                    && !spec.isView() && spec.hasStandardKey()
+                    && !spec.isView() && (spec.hasStandardKey() || !spec.isDocument())
                     && !Boolean.TRUE.equals(tab.isIsreadonly());
             if (writable) {
                 try {
@@ -680,17 +763,47 @@ public class WindowSchemaRepository {
                     writable = false;
                 }
             }
-            supported.put(tab.getAdTabId(), relationSupported);
+            supported.put(tab.getAdTabId(), relationSupported && spec != null && !spec.isView()
+                    && spec.hasLegacyNumericKey());
             ancestorKeys.put(tab.getAdTabId(), keys);
             Map<String, String> endpoints = new LinkedHashMap<>();
             if (tab.getCrudEndpoints() != null && tab.getCrudEndpoints().get("GET") != null)
                 endpoints.put("GET", tab.getCrudEndpoints().get("GET"));
-            if (writable) {
+            if (writable && spec.hasStandardKey()) {
                 String base = "/v1.0/windowrecords/" + tab.getAdTabId() + "/records";
                 if (Boolean.TRUE.equals(tab.isIsinsertrecord()))
                     endpoints.put("POST", base);
                 endpoints.put("PUT", base + "/{recordId}");
                 endpoints.put("DELETE", base + "/{recordId}");
+            }
+            if (spec != null && !spec.hasLegacyNumericKey())
+                endpoints.put("GET", "/v1.0/genericidentity/" + spec.getTableName());
+            if (writable && !spec.hasStandardKey()) {
+                String base = "/v1.0/windowidentity/" + tab.getAdTabId();
+                boolean insertSupported = spec.getKeyColumns().length > 1
+                        || "AD_Language".equalsIgnoreCase(spec.getKeyColumns()[0]);
+                if (insertSupported && Boolean.TRUE.equals(tab.isIsinsertrecord()))
+                    endpoints.put("POST", base + "/records");
+                endpoints.put("PUT", base + "/record");
+                if (spec.supportsIdentityDelete())
+                    endpoints.put("DELETE", base + "/record");
+            }
+            // Los contratos específicos históricos tienen prioridad en pestañas raíz.
+            // En detalles se conserva la validación contextual de los ancestros.
+            if (writable && spec.hasStandardKey() && Integer.valueOf(0).equals(tab.getTablevel())
+                    && tab.getCrudEndpoints() != null) {
+                for (String method : Arrays.asList("POST", "PUT", "DELETE")) {
+                    String endpoint = tab.getCrudEndpoints().get(method);
+                    if (!endpoints.containsKey(method) || endpoint == null
+                            || !endpoint.startsWith("/v1.0/")
+                            || endpoint.matches("(?i)/v1\\.0/(generic|genericidentity|windowrecords|windowidentity)/.*"))
+                        continue;
+                    boolean specific = "POST".equals(method)
+                            ? endpoint.equals(tab.getCreateEndpoint()) || endpoint.equals(tab.getDataEndpoint())
+                            : tab.getDataEndpoint() != null && endpoint.equals(tab.getDataEndpoint() + "/{id}");
+                    if (specific)
+                        endpoints.put(method, endpoint);
+                }
             }
             tab.crudEndpoints(endpoints);
         }
