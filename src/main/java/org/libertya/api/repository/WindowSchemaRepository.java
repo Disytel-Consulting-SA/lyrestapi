@@ -767,6 +767,23 @@ public class WindowSchemaRepository {
                 if (spec.supportsIdentityDelete())
                     endpoints.put("DELETE", base + "/record");
             }
+            // Los contratos específicos históricos tienen prioridad en pestañas raíz.
+            // En detalles se conserva la validación contextual de los ancestros.
+            if (writable && spec.hasStandardKey() && Integer.valueOf(0).equals(tab.getTablevel())
+                    && tab.getCrudEndpoints() != null) {
+                for (String method : Arrays.asList("POST", "PUT", "DELETE")) {
+                    String endpoint = tab.getCrudEndpoints().get(method);
+                    if (!endpoints.containsKey(method) || endpoint == null
+                            || !endpoint.startsWith("/v1.0/")
+                            || endpoint.matches("(?i)/v1\\.0/(generic|genericidentity|windowrecords|windowidentity)/.*"))
+                        continue;
+                    boolean specific = "POST".equals(method)
+                            ? endpoint.equals(tab.getCreateEndpoint()) || endpoint.equals(tab.getDataEndpoint())
+                            : tab.getDataEndpoint() != null && endpoint.equals(tab.getDataEndpoint() + "/{id}");
+                    if (specific)
+                        endpoints.put(method, endpoint);
+                }
+            }
             tab.crudEndpoints(endpoints);
         }
     }
