@@ -528,8 +528,29 @@ public class WindowSchemaRepository {
         if (vo != null) {
             org.openXpertya.model.MWindow window = new org.openXpertya.model.MWindow(vo);
             try {
-                for (int i = 0; i < window.getTabCount(); i++)
-                    visible.add(window.getTab(i).getAD_Tab_ID());
+                Map<Integer, WindowSchemaTab> schemaTabs = new HashMap<>();
+                for (WindowSchemaTab tab : schema.getTabs())
+                    schemaTabs.put(tab.getAdTabId(), tab);
+
+                for (int i = 0; i < window.getTabCount(); i++) {
+                    org.openXpertya.model.MTab coreTab = window.getTab(i);
+                    visible.add(coreTab.getAD_Tab_ID());
+                    WindowSchemaTab schemaTab = schemaTabs.get(coreTab.getAD_Tab_ID());
+                    if (schemaTab == null || schemaTab.getFields() == null)
+                        continue;
+
+                    Map<Integer, org.openXpertya.model.MField> coreFields = new HashMap<>();
+                    for (org.openXpertya.model.MField coreField : coreTab.getFields())
+                        coreFields.put(coreField.getAD_Field_ID(), coreField);
+
+                    for (WindowSchemaField field : schemaTab.getFields()) {
+                        org.openXpertya.model.MField coreField = coreFields.get(field.getAdFieldId());
+                        // Sin evaluar DisplayLogic: la visibilidad dinámica se resuelve
+                        // por separado en WindowFieldStateEngine para cada registro.
+                        if (coreField != null)
+                            field.ismandatory(coreField.isMandatory(false));
+                    }
+                }
             } finally {
                 window.dispose();
                 org.openXpertya.util.Env.clearWinContext(ctx, 1);
