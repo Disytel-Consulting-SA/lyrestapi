@@ -168,7 +168,7 @@ public class GenericRepository extends AbstractRepository {
             if (column == null || column.isVirtualColumn() || !uniqueKeys.add(column.getColumnName().toLowerCase(java.util.Locale.ROOT)))
                 throw new ModelException("Columna clave invalida en " + tableName + ": " + keyColumns[i]);
             canonicalKeys[i] = column.getColumnName();
-            keyTypes[i] = resolvePhysicalKeyType(tableName, canonicalKeys[i]);
+            keyTypes[i] = resolvePhysicalKeyType(tableName, canonicalKeys[i], column.getAD_Reference_ID());
             if (keyTypes[i] != Integer.class && keyTypes[i] != String.class)
                 throw new ModelException("Tipo de clave no soportado en " + tableName + ": " + canonicalKeys[i]);
             legacyNumericKey = keyColumns.length == 1 && column.isKey() && keyTypes[i] == Integer.class;
@@ -177,7 +177,7 @@ public class GenericRepository extends AbstractRepository {
     }
 
     /** El tipo de referencia del diccionario no necesariamente coincide con el almacenamiento SQL. */
-    private Class<?> resolvePhysicalKeyType(String tableName, String columnName) throws ModelException {
+    private Class<?> resolvePhysicalKeyType(String tableName, String columnName, int referenceId) throws ModelException {
         String sql = "SELECT " + columnName + " FROM " + tableName + " WHERE 1=0";
         try (PreparedStatement ps = DB.prepareStatement(sql, null);
              ResultSet rs = ps.executeQuery()) {
@@ -186,6 +186,12 @@ public class GenericRepository extends AbstractRepository {
                 case java.sql.Types.SMALLINT:
                 case java.sql.Types.TINYINT:
                     return Integer.class;
+                case java.sql.Types.NUMERIC:
+                case java.sql.Types.DECIMAL:
+                    if (rs.getMetaData().getScale(1) == 0
+                            && Integer.class == org.openXpertya.util.DisplayType.getClass(referenceId, false))
+                        return Integer.class;
+                    throw new ModelException("Tipo decimal de clave no soportado en " + tableName + ": " + columnName);
                 case java.sql.Types.CHAR:
                 case java.sql.Types.VARCHAR:
                 case java.sql.Types.NCHAR:
