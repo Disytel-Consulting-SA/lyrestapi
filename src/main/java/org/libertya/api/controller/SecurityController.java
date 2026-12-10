@@ -50,6 +50,7 @@ public class SecurityController {
             int clientId = Integer.parseInt(credentials.get("clientid"));
             int orgId = Integer.parseInt(credentials.get("orgid"));
             boolean contextual = "true".equalsIgnoreCase(credentials.remove("contextselectionrequired"));
+            credentials.remove("multiclientauthorized");
             Optional<Integer> userId;
             if (contextual) {
                 userId = loginOptionsRepository.authenticate(username, password, clientId, orgId);
@@ -59,6 +60,13 @@ public class SecurityController {
             } else {
                 userId = userRepository.findUser(username, password,
                         String.valueOf(clientId), String.valueOf(orgId)).map(PO::getID);
+                // La integración tradicional no requiere seleccionar un perfil.
+                // Para contextos adicionales se exige una asignación activa autorizada.
+                if (!userId.isPresent()) {
+                    userId = loginOptionsRepository.authenticate(username, password, clientId, orgId);
+                    if (userId.isPresent())
+                        credentials.put("multiclientauthorized", "true");
+                }
                 String role = credentials.get("roleid");
                 if (userId.isPresent() && role != null && !role.trim().isEmpty()
                         && !loginOptionsRepository.hasRole(userId.get(), clientId, orgId, Integer.parseInt(role)))

@@ -76,6 +76,9 @@ public class JWTUtils {
         if ("true".equals(credentials.get("contextselectionrequired")))
             builder.claim("contextSelectionRequired", true);
 
+        if ("true".equals(credentials.get("multiclientauthorized")))
+            builder.claim("multiClientAuthorized", true);
+
         Date effectiveExpiration = expiration != null
                 ? expiration
                 : new Date(System.currentTimeMillis() + getExpirationMillis(credentials));
@@ -114,6 +117,11 @@ public class JWTUtils {
                         || (roleID != null
                             ? !loginOptionsRepository.hasRole(uid, cid, oid, roleID)
                             : loginOptionsRepository.roles(uid, cid, oid).isEmpty()))
+                    throw new AuthException("Contexto no autorizado");
+            } else if (Boolean.TRUE.equals(claims.get("multiClientAuthorized"))) {
+                // Un contexto adicional no debe sobrevivir a la revocación de su acceso.
+                if (!repository.isActiveIdentity(userName, uid)
+                        || loginOptionsRepository.roles(uid, cid, oid).isEmpty())
                     throw new AuthException("Contexto no autorizado");
             } else if ("Y".equalsIgnoreCase(validateUser)
                     && !repository.findActiveUser(userName, clientID, orgID).isPresent()) {
