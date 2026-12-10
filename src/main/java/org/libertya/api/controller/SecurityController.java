@@ -3,7 +3,6 @@ package org.libertya.api.controller;
 import lombok.RequiredArgsConstructor;
 import org.libertya.api.common.UserInfo;
 import org.libertya.api.exception.AuthException;
-import org.libertya.api.repository.RoleOptionsRepository;
 import org.libertya.api.repository.LoginOptionsRepository;
 import org.libertya.api.repository.UserRepository;
 import org.libertya.api.security.JWTUtils;
@@ -28,7 +27,6 @@ public class SecurityController {
 
     private final JWTUtils jwtUtils;
     private final UserRepository userRepository;
-    private final RoleOptionsRepository roleOptionsRepository;
     private final HttpServletRequest request;
     private final LoginOptionsRepository loginOptionsRepository;
 
@@ -51,22 +49,23 @@ public class SecurityController {
         try {
             int clientId = Integer.parseInt(credentials.get("clientid"));
             int orgId = Integer.parseInt(credentials.get("orgid"));
-            Optional<PO> legacy = userRepository.findUser(username, password,
-                    String.valueOf(clientId), String.valueOf(orgId));
-            Optional<Integer> userId = legacy.map(PO::getID);
-            boolean restricted = !userId.isPresent();
-            if (restricted)
+            boolean contextual = "true".equalsIgnoreCase(credentials.remove("contextselectionrequired"));
+            Optional<Integer> userId;
+            if (contextual) {
                 userId = loginOptionsRepository.authenticate(username, password, clientId, orgId);
+                // El perfil se selecciona exclusivamente mediante /token/context.
+                credentials.remove("roleid");
+                credentials.put("contextselectionrequired", "true");
+            } else {
+                userId = userRepository.findUser(username, password,
+                        String.valueOf(clientId), String.valueOf(orgId)).map(PO::getID);
+                String role = credentials.get("roleid");
+                if (userId.isPresent() && role != null && !role.trim().isEmpty()
+                        && !loginOptionsRepository.hasRole(userId.get(), clientId, orgId, Integer.parseInt(role)))
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            }
             if (!userId.isPresent())
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-            String role = credentials.get("roleid");
-            credentials.remove("contextselectionrequired");
-            if (role != null && !role.trim().isEmpty()) {
-                if (!loginOptionsRepository.hasRole(userId.get(), clientId, orgId, Integer.parseInt(role)))
-                    return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-            } else if (restricted) {
-                credentials.put("contextselectionrequired", "true");
-            }
             credentials.put("userid", String.valueOf(userId.get()));
             return ResponseEntity.ok(jwtUtils.buildToken(credentials));
         } catch (NumberFormatException e) {

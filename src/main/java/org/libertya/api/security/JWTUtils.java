@@ -116,8 +116,7 @@ public class JWTUtils {
                             : loginOptionsRepository.roles(uid, cid, oid).isEmpty()))
                     throw new AuthException("Contexto no autorizado");
             } else if ("Y".equalsIgnoreCase(validateUser)
-                    && !repository.findActiveUser(userName, clientID, orgID)
-                        .map(user -> user.getID() == uid).orElse(false)) {
+                    && !repository.findActiveUser(userName, clientID, orgID).isPresent()) {
                 throw new AuthException("Usuario inexistente o inactivo");
             }
             return UserInfo.of(userName, Integer.parseInt(userID), Integer.parseInt(clientID), Integer.parseInt(orgID), roleID);
