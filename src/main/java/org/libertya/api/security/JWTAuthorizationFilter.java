@@ -35,7 +35,7 @@ public class JWTAuthorizationFilter extends OncePerRequestFilter {
                 Claims claims = validateToken(request);
                 if (Boolean.TRUE.equals(claims.get("contextSelectionRequired"))) {
                     String path = request.getServletPath();
-                    boolean allowed = ("GET".equals(request.getMethod()) && "/v1.0/roles/options".equals(path))
+                    boolean allowed = ("GET".equals(request.getMethod()) && "/v1.0/roleoptions".equals(path))
                             || ("POST".equals(request.getMethod()) && "/token/context".equals(path));
                     if (!allowed) {
                         SecurityContextHolder.clearContext();
