@@ -2,7 +2,8 @@ package org.libertya.api.controller;
 
 import lombok.RequiredArgsConstructor;
 import org.libertya.api.exception.AuthException;
-import org.libertya.api.repository.RoleOptionsRepository;
+import org.libertya.api.repository.LoginOptionsRepository;
+import org.libertya.api.common.UserInfo;
 import org.libertya.api.security.JWTUtils;
 import org.libertya.api.stub.iface.RoleoptionsApi;
 import org.libertya.api.stub.model.RoleOption;
@@ -17,15 +18,15 @@ import java.util.List;
 @RequiredArgsConstructor
 public class RoleOptionsController implements RoleoptionsApi {
 
-    private final RoleOptionsRepository repository;
+    private final LoginOptionsRepository repository;
     private final JWTUtils jwt;
     private final HttpServletRequest request;
 
     @Override
     public ResponseEntity<List<RoleOption>> retrieveRoleOptions() {
         try {
-            String userName = jwt.infoOf(request).getUserName();
-            return ResponseEntity.ok(repository.retrieve(userName));
+            UserInfo info = jwt.infoOf(request);
+            return ResponseEntity.ok(repository.roles(info.getUserID(), info.getClientID(), info.getOrgID()));
         } catch (AuthException e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }

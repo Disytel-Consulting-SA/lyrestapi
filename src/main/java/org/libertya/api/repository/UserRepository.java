@@ -24,7 +24,17 @@ public class UserRepository extends AbstractRepository {
     }
 
     public Optional<PO> findUser(String username, String password, String clientId, String orgId) {
+        if (password == null) return Optional.empty();
         return find(username, password, clientId, orgId, false);
+    }
+
+    public boolean isActiveIdentity(String username, int userId) {
+        try (PreparedStatement ps = DB.prepareStatement(
+                "SELECT 1 FROM AD_User WHERE AD_User_ID=? AND Name=? AND IsActive='Y'", null)) {
+            ps.setInt(1, userId);
+            ps.setString(2, username);
+            try (ResultSet rs = ps.executeQuery()) { return rs.next(); }
+        } catch (SQLException e) { return false; }
     }
 
     public Optional<PO> find(String username, String password, String clientId, String orgId, boolean active) {

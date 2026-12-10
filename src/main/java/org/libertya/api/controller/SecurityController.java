@@ -44,19 +44,34 @@ public class SecurityController {
 
     @PostMapping("/token")
     public ResponseEntity<String> keygen(Model model, @RequestHeader HashMap<String, String> credentials) {
-        Optional<PO> user = userRepository.findUser(
-                credentials.get("username"),
-                credentials.get("password"),
-                credentials.get("clientid"),
-                credentials.get("orgid")
-        );
-
-        if (user.isPresent()) {
-            credentials.put("userid", String.valueOf(user.get().getID()));
-            return new ResponseEntity<>(jwtUtils.buildToken(credentials), HttpStatus.OK);
+        String username = credentials.get("username");
+        String password = credentials.get("password");
+        if (username == null || password == null)
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        try {
+            int clientId = Integer.parseInt(credentials.get("clientid"));
+            int orgId = Integer.parseInt(credentials.get("orgid"));
+            Optional<PO> legacy = userRepository.findUser(username, password,
+                    String.valueOf(clientId), String.valueOf(orgId));
+            Optional<Integer> userId = legacy.map(PO::getID);
+            boolean restricted = !userId.isPresent();
+            if (restricted)
+                userId = loginOptionsRepository.authenticate(username, password, clientId, orgId);
+            if (!userId.isPresent())
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            String role = credentials.get("roleid");
+            credentials.remove("contextselectionrequired");
+            if (role != null && !role.trim().isEmpty()) {
+                if (!loginOptionsRepository.hasRole(userId.get(), clientId, orgId, Integer.parseInt(role)))
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+            } else if (restricted) {
+                credentials.put("contextselectionrequired", "true");
+            }
+            credentials.put("userid", String.valueOf(userId.get()));
+            return ResponseEntity.ok(jwtUtils.buildToken(credentials));
+        } catch (NumberFormatException e) {
+            return ResponseEntity.badRequest().build();
         }
-
-        return new ResponseEntity<>(null, HttpStatus.FORBIDDEN);
     }
 
     @PostMapping("/token/context")
@@ -64,7 +79,7 @@ public class SecurityController {
         try {
             UserInfo info = jwtUtils.infoOf(request);
 
-            if (!roleOptionsRepository.hasRole(info.getUserName(), roleID)) {
+            if (!loginOptionsRepository.hasRole(info.getUserID(), info.getClientID(), info.getOrgID(), roleID)) {
                 return new ResponseEntity<>(null, HttpStatus.BAD_REQUEST);
             }
 

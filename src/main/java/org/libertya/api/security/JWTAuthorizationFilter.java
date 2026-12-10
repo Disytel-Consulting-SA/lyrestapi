@@ -32,7 +32,18 @@ public class JWTAuthorizationFilter extends OncePerRequestFilter {
         try {
             // Valid token?
             if (tokenExists(request, response) && validateToken(request).get("authorities") != null)   {
-                setUpSpringAuthentication(validateToken(request));
+                Claims claims = validateToken(request);
+                if (Boolean.TRUE.equals(claims.get("contextSelectionRequired"))) {
+                    String path = request.getServletPath();
+                    boolean allowed = ("GET".equals(request.getMethod()) && "/v1.0/roles/options".equals(path))
+                            || ("POST".equals(request.getMethod()) && "/token/context".equals(path));
+                    if (!allowed) {
+                        SecurityContextHolder.clearContext();
+                        response.sendError(HttpStatus.FORBIDDEN.value(), "Se requiere seleccionar un perfil");
+                        return;
+                    }
+                }
+                setUpSpringAuthentication(claims);
             } else {
                 SecurityContextHolder.clearContext();
             }

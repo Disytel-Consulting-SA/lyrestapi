@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.libertya.api.common.UserInfo;
 import org.libertya.api.exception.AuthException;
 import org.libertya.api.repository.UserRepository;
+import org.libertya.api.repository.LoginOptionsRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.GrantedAuthority;
@@ -34,6 +35,9 @@ public class JWTUtils {
 
     @Autowired
     UserRepository repository;
+
+    @Autowired
+    LoginOptionsRepository loginOptionsRepository;
 
     /** Generacion de un nuevo token para el username indicado */
     public String buildToken(HashMap<String, String> credentials) {
@@ -69,6 +73,9 @@ public class JWTUtils {
             builder.claim("roleID", Integer.parseInt(roleID));
         }
 
+        if ("true".equals(credentials.get("contextselectionrequired")))
+            builder.claim("contextSelectionRequired", true);
+
         Date effectiveExpiration = expiration != null
                 ? expiration
                 : new Date(System.currentTimeMillis() + getExpirationMillis(credentials));
@@ -98,8 +105,20 @@ public class JWTUtils {
             String orgID = requiredClaim(claims, "orgID");
             Object roleClaim = claims.get("roleID");
             Integer roleID = roleClaim != null ? Integer.parseInt(roleClaim.toString()) : null;
-            if ("Y".equalsIgnoreCase(validateUser) && !repository.findActiveUser(userName, clientID, orgID).isPresent()) {
-                throw new AuthException(String.format("Usuario:%s-Inexistente/Inactivo",userName));
+            int uid = Integer.parseInt(userID);
+            int cid = Integer.parseInt(clientID);
+            int oid = Integer.parseInt(orgID);
+            boolean restricted = Boolean.TRUE.equals(claims.get("contextSelectionRequired"));
+            if (roleID != null || restricted) {
+                if (!repository.isActiveIdentity(userName, uid)
+                        || (roleID != null
+                            ? !loginOptionsRepository.hasRole(uid, cid, oid, roleID)
+                            : loginOptionsRepository.roles(uid, cid, oid).isEmpty()))
+                    throw new AuthException("Contexto no autorizado");
+            } else if ("Y".equalsIgnoreCase(validateUser)
+                    && !repository.findActiveUser(userName, clientID, orgID)
+                        .map(user -> user.getID() == uid).orElse(false)) {
+                throw new AuthException("Usuario inexistente o inactivo");
             }
             return UserInfo.of(userName, Integer.parseInt(userID), Integer.parseInt(clientID), Integer.parseInt(orgID), roleID);
         } catch (AuthException e) {
