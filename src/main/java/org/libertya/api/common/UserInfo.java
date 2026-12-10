@@ -2,6 +2,7 @@ package org.libertya.api.common;
 
 import org.openXpertya.util.Env;
 import org.openXpertya.model.MRole;
+import org.openXpertya.model.MClient;
 
 import java.util.Properties;
 
@@ -39,6 +40,8 @@ public class UserInfo {
         Env.setContext(ctx, "#AD_User_ID", this.userID);
         Env.setContext(ctx, "#AD_Client_ID", this.clientID);
         Env.setContext(ctx, "#AD_Org_ID", this.orgID);
+        // La moneda contable pertenece a la compañía autenticada, no al entorno global.
+        Env.setContext(ctx, "$C_Currency_ID", MClient.get(ctx, this.clientID).getC_Currency_ID());
         if (this.roleID != null) {
             Env.setContext(ctx, "#AD_Role_ID", this.roleID);
             MRole role = MRole.getDefault(ctx, false);
