@@ -21,6 +21,8 @@ components:
 
 
 paths:
+  /token/options:
+    $ref: ./paths/token_options.yaml
 # operative end-points
   /v1.0/products:
     $ref: ./paths/products.yaml

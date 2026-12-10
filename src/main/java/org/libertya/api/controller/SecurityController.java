@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.libertya.api.common.UserInfo;
 import org.libertya.api.exception.AuthException;
 import org.libertya.api.repository.RoleOptionsRepository;
+import org.libertya.api.repository.LoginOptionsRepository;
 import org.libertya.api.repository.UserRepository;
 import org.libertya.api.security.JWTUtils;
 import org.openXpertya.model.PO;
@@ -18,6 +19,8 @@ import javax.servlet.http.HttpServletRequest;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Optional;
+import java.util.List;
+import java.util.Map;
 
 @Controller
 @RequiredArgsConstructor
@@ -27,6 +30,17 @@ public class SecurityController {
     private final UserRepository userRepository;
     private final RoleOptionsRepository roleOptionsRepository;
     private final HttpServletRequest request;
+    private final LoginOptionsRepository loginOptionsRepository;
+
+    @PostMapping("/token/options")
+    public ResponseEntity<List<Map<String, Object>>> loginOptions(
+            @RequestHeader("username") String username,
+            @RequestHeader("password") String password) {
+        List<Map<String, Object>> options = loginOptionsRepository.retrieve(username, password);
+        if (options.isEmpty())
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        return ResponseEntity.ok().header("Cache-Control", "no-store").body(options);
+    }
 
     @PostMapping("/token")
     public ResponseEntity<String> keygen(Model model, @RequestHeader HashMap<String, String> credentials) {

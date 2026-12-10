@@ -1,0 +1,47 @@
+post:
+  tags:
+    - authentication
+  operationId: retrieveLoginOptions
+  summary: Recuperar compañías y organizaciones autorizadas para el ingreso
+  security: []
+  parameters:
+    - name: username
+      in: header
+      required: true
+      schema:
+        type: string
+    - name: password
+      in: header
+      required: true
+      schema:
+        type: string
+        format: password
+  responses:
+    '200':
+      description: Contextos disponibles, sin emisión de token
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              type: object
+              required: [ad_client_id, name, organizations]
+              properties:
+                ad_client_id:
+                  type: integer
+                name:
+                  type: string
+                organizations:
+                  type: array
+                  items:
+                    type: object
+                    required: [ad_org_id, name]
+                    properties:
+                      ad_org_id:
+                        type: integer
+                      name:
+                        type: string
+    '400':
+      description: Headers obligatorios ausentes
+    '403':
+      description: Credenciales inválidas o sin contextos autorizados
