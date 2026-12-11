@@ -810,8 +810,16 @@ public abstract class AbstractRepository {
             String columnName = getFieldColumnName(field);
             String fieldName = schemaUtils.normalize(columnName);
             M_Column candidate = columnResolver.resolve(columnName);
-            if (candidate != null && sensitive.contains(candidate.getAD_Column_ID()))
+            if (candidate != null && sensitive.contains(candidate.getAD_Column_ID())) {
+                if (String.class == field.getType()) {
+                    if (includeFields == null || includeFields.contains(fieldName)) {
+                        field.setAccessible(true);
+                        setValueToObject(info, object, field, candidate, confidentialMarker(aPO.get_Value(candidate.getColumnName())));
+                    }
+                    assignedColumns.add(getColumnIdentity(candidate));
+                }
                 continue;
+            }
             M_Column assignedColumn = loadValueToEntity(info, aPO, columnResolver, columnName, fieldName, field, object, includeFields);
             if (assignedColumn != null)
                 assignedColumns.add(getColumnIdentity(assignedColumn));
@@ -824,10 +832,12 @@ public abstract class AbstractRepository {
                 ArrayList<Propertiesmap> props = new ArrayList<>();
                 M_Column[] columns = M_Table.get(getCtx(info), tableName).getColumns(false);
                 for (M_Column column : columns) {
-                    if (sensitive.contains(column.getAD_Column_ID()) || shouldSkipColumn(column))
+                    if (shouldSkipColumn(column))
                         continue;
                     String colName = column.getColumnName();
                     Object value = aPO.get_Value(colName);
+                    if (sensitive.contains(column.getAD_Column_ID()))
+                        value = confidentialMarker(value);
                     // Ya fue asignado previamente en las propiedades predefinidas? Omitir
                     if (assignedColumns.contains(getColumnIdentity(column)) || value == null)
                         continue;
@@ -906,12 +916,14 @@ public abstract class AbstractRepository {
         boolean includeReferencedValues = useReferencedValues(info) &&
                 (includeFields == null || includeFields.contains(REFERENCED_VALUES_PROPERTY));
         for (M_Column column : table.getColumns(false)) {
-            if (sensitive.contains(column.getAD_Column_ID()) || shouldSkipColumn(column))
+            if (shouldSkipColumn(column))
                 continue;
             String columnName = column.getColumnName();
             if (includeFields != null && !includeFields.contains(schemaUtils.normalize(columnName)))
                 continue;
             Object value = aPO.get_Value(columnName);
+            if (sensitive.contains(column.getAD_Column_ID()))
+                value = confidentialMarker(value);
             if (value == null || value instanceof byte[])
                 continue;
             record.put(getColumnIdentity(column), value instanceof Timestamp ? value.toString() : value);
@@ -922,6 +934,11 @@ public abstract class AbstractRepository {
         if (!referencedValues.isEmpty())
             record.put(REFERENCED_VALUES_PROPERTY, referencedValues);
         return record;
+    }
+
+    /** Informa exclusivamente la presencia de un valor, sin revelar su contenido ni longitud. */
+    private String confidentialMarker(Object value) {
+        return value == null || value.toString().isEmpty() ? null : CONFIDENTIAL_VALUE;
     }
 
     /** Nomina de columnas que no deben incluirse en el entity a ser cargado a partir de un PO */
