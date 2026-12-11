@@ -319,10 +319,21 @@ public abstract class AbstractRepository {
             {
                 // Obtener las columnas identificadoras de la tabla destino
                 StringBuffer identifierColumns = new StringBuffer("");
-                for (String identifierColumn : M_Table.getIdentifierColumns(null, tableName))
+                M_Table referencedTable = M_Table.get(Env.getCtx(), tableName);
+                if (referencedTable == null)
+                    return retValue;
+                Set<Integer> sensitive = sensitiveColumns(referencedTable);
+                Set<String> sensitiveNames = new HashSet<>();
+                for (M_Column column : referencedTable.getColumns(false))
+                    if (sensitive.contains(column.getAD_Column_ID()))
+                        sensitiveNames.add(column.getColumnName().toLowerCase(Locale.ROOT));
+                for (String identifierColumn : M_Table.getIdentifierColumns(null, tableName)) {
+                    if (sensitiveNames.contains(identifierColumn.toLowerCase(Locale.ROOT)))
+                        continue;
                     identifierColumns.append(" COALESCE(").append(identifierColumn).append("::varchar, '') || '_' || ");
+                }
                 // Adicionalmente, existe en la tabla referenciada la columna value?
-                int valueCol = DB.getSQLValue(null, "SELECT count(1) " +
+                int valueCol = sensitiveNames.contains("value") ? 0 : DB.getSQLValue(null, "SELECT count(1) " +
                         " FROM information_schema.columns " +
                         " WHERE table_name = '"+tableName.toLowerCase()+"'" +
                         " AND column_name = 'value'");
@@ -549,12 +560,15 @@ public abstract class AbstractRepository {
         return Collections.emptyMap();
     }
 
-    private Map<String, String> queryColumns(UserInfo info, String tableName) throws ModelException {
+    private Map<String, String> queryColumns(UserInfo info, String tableName, boolean excludeSensitive) throws ModelException {
         M_Table table = M_Table.get(getCtx(info), tableName);
         if (table == null)
             throw new ModelException("Tabla no disponible: " + tableName);
+        Set<Integer> sensitive = excludeSensitive ? sensitiveColumns(table) : Collections.emptySet();
         Map<String, String> columns = new HashMap<>();
         for (M_Column column : table.getColumns(false)) {
+            if (sensitive.contains(column.getAD_Column_ID()))
+                continue;
             String name = column.getColumnName();
             if (name.matches("[A-Za-z_][A-Za-z0-9_]*"))
                 columns.put(name.toLowerCase(Locale.ROOT), name);
@@ -564,7 +578,7 @@ public abstract class AbstractRepository {
 
     private SafeQueryFilter.Compiled compileHttpFilter(UserInfo info, String tableName, String filter)
             throws ModelException {
-        return SafeQueryFilter.compile(filter, queryColumns(info, tableName), derivedFilterColumns());
+        return SafeQueryFilter.compile(filter, queryColumns(info, tableName, true), derivedFilterColumns());
     }
 
     /** Completa un ORDER BY previamente validado con las columnas clave faltantes. */
@@ -574,7 +588,7 @@ public abstract class AbstractRepository {
             for (String item : sort.substring(" ORDER BY ".length()).split(","))
                 ordered.add(item.trim().split("\\s+")[0].toLowerCase(Locale.ROOT));
         }
-        Map<String, String> columns = queryColumns(info, tableName);
+        Map<String, String> columns = queryColumns(info, tableName, false);
         StringBuilder result = new StringBuilder(sort);
         for (String key : keys) {
             String canonical = columns.get(key.toLowerCase(Locale.ROOT));
@@ -589,7 +603,7 @@ public abstract class AbstractRepository {
     private String validateHttpSort(UserInfo info, String tableName, String sort) throws ModelException {
         if (sort == null || sort.trim().isEmpty())
             return "";
-        Map<String, String> columns = queryColumns(info, tableName);
+        Map<String, String> columns = queryColumns(info, tableName, true);
         List<String> parts = new ArrayList<>();
         for (String item : sort.split(",")) {
             String[] tokens = item.trim().split("\\s+");
