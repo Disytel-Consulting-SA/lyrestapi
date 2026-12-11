@@ -3,6 +3,12 @@ package org.libertya.api.repository;
 import org.libertya.api.common.UserInfo;
 import org.libertya.api.stub.model.ColumnLookupValue;
 import org.openXpertya.model.MRole;
+import org.openXpertya.model.M_Table;
+import org.openXpertya.model.M_Column;
+import org.libertya.api.util.SchemaUtils;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Locale;
 import org.openXpertya.util.DB;
 import org.openXpertya.util.Env;
 import java.sql.PreparedStatement;
@@ -13,6 +19,20 @@ import java.util.Map;
 import java.util.Properties;
 
 public class DynamicLookupResolver {
+    private final SchemaUtils schemaUtils = new SchemaUtils();
+
+    private Set<String> sensitiveNames(String tableName) {
+        M_Table table = M_Table.get(Env.getCtx(), tableName);
+        if (table == null)
+            throw new IllegalStateException("Tabla de lookup no disponible: " + tableName);
+        Set<Integer> ids = schemaUtils.getSensitiveColumnIds(table.getAD_Table_ID());
+        Set<String> names = new HashSet<>();
+        for (M_Column column : table.getColumns(false))
+            if (ids.contains(column.getAD_Column_ID()))
+                names.add(column.getColumnName().toLowerCase(Locale.ROOT));
+        return names;
+    }
+
     private static final int REFERENCE_TABLE = 18;
     private static final int REFERENCE_TABLE_DIRECT = 19;
     private static final int REFERENCE_SEARCH = 30;
@@ -37,7 +57,16 @@ public class DynamicLookupResolver {
             return new ArrayList<>();
         }
 
-        String displayExpression = buildTableDisplayExpression(referenceInfo);
+        Set<String> sensitive = sensitiveNames(referenceInfo.tableName);
+        if (sensitive.contains(referenceInfo.keyColumn.toLowerCase(Locale.ROOT)))
+            return new ArrayList<>();
+        boolean displaySensitive = sensitive.contains(referenceInfo.displayColumn.toLowerCase(Locale.ROOT));
+        referenceInfo.valueDisplayed = referenceInfo.valueDisplayed && !sensitive.contains("value");
+        if (displaySensitive && !referenceInfo.valueDisplayed)
+            return new ArrayList<>();
+        String displayExpression = displaySensitive
+                ? "COALESCE(CAST(" + referenceInfo.tableName + ".Value AS VARCHAR), '')"
+                : buildTableDisplayExpression(referenceInfo);
         boolean hasSearch = search != null && !search.trim().isEmpty();
         boolean hasValue = value != null && !value.trim().isEmpty();
         String validationCode = resolveValidationCode(info, column, contextValues);
@@ -191,8 +220,14 @@ public class DynamicLookupResolver {
         String displayExpression;
 
         if ("C_Location_ID".equalsIgnoreCase(referenceInfo.displayColumn)) {
-            displayExpression = "(SELECT COALESCE(location.Address1, '') || ', ' || COALESCE(location.City, '') || ', ' || COALESCE(location.Postal, '') "
-                    + "FROM C_Location location WHERE location.C_Location_ID = "
+            Set<String> sensitive = sensitiveNames("C_Location");
+            List<String> parts = new ArrayList<>();
+            for (String name : new String[]{"Address1", "City", "Postal"})
+                if (!sensitive.contains(name.toLowerCase(Locale.ROOT)))
+                    parts.add("COALESCE(location." + name + ", '')");
+            displayExpression = parts.isEmpty() ? "''" :
+                    "(SELECT " + String.join(" || ', ' || ", parts)
+                    + " FROM C_Location location WHERE location.C_Location_ID = "
                     + referenceInfo.tableName + ".C_Location_ID)";
         } else {
             displayExpression = "COALESCE(CAST(" + referenceInfo.tableName + "." + referenceInfo.displayColumn + " AS VARCHAR), '')";
@@ -219,6 +254,12 @@ public class DynamicLookupResolver {
             return new ArrayList<>();
         }
 
+        Set<String> sensitive = sensitiveNames(tableName);
+        if (sensitive.contains(lookupInfo.keyColumn.toLowerCase(Locale.ROOT)))
+            return new ArrayList<>();
+        lookupInfo.identifierColumns.removeIf(name -> sensitive.contains(name.toLowerCase(Locale.ROOT)));
+        if (lookupInfo.identifierColumns.isEmpty())
+            return new ArrayList<>();
         String displayExpression = buildTableDirectDisplayExpression(tableName, lookupInfo.identifierColumns);
         boolean hasSearch = search != null && !search.trim().isEmpty();
         boolean hasValue = value != null && !value.trim().isEmpty();
