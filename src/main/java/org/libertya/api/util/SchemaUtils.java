@@ -4,11 +4,15 @@ import org.libertya.api.exception.ModelException;
 import org.openXpertya.model.M_Column;
 import org.openXpertya.model.M_Table;
 import org.openXpertya.util.DB;
+import org.openXpertya.util.DisplayType;
 import org.openXpertya.util.Util;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Component;
 
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.*;
 
 @Component
@@ -62,6 +66,38 @@ public class SchemaUtils {
 
     private static String exactKey(String value) {
         return value.toLowerCase();
+    }
+
+    /**
+     * Recupera las columnas confidenciales según el diccionario de datos.
+     * No restringe la asignación ni la persistencia de valores.
+     * Ante un error de consulta, interrumpe la operación.
+     */
+    public Set<Integer> getSensitiveColumnIds(int tableId) {
+        String sql = "SELECT c.AD_Column_ID, c.AD_Reference_ID "
+                + "FROM AD_Column c WHERE c.AD_Table_ID = ? "
+                + "AND (c.IsEncrypted = 'Y' OR EXISTS ("
+                + "SELECT 1 FROM AD_Field f "
+                + "WHERE f.AD_Column_ID = c.AD_Column_ID "
+                + "AND f.IsActive = 'Y' "
+                + "AND (f.IsEncrypted = 'Y' "
+                + "OR NULLIF(TRIM(f.ObscureType), '') IS NOT NULL)))";
+
+        Set<Integer> sensitiveColumnIds = new HashSet<>();
+        try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
+            ps.setInt(1, tableId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (DisplayType.isText(rs.getInt("AD_Reference_ID"))) {
+                        sensitiveColumnIds.add(rs.getInt("AD_Column_ID"));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(
+                    "Error recuperando columnas confidenciales de la tabla " + tableId, e);
+        }
+        return Collections.unmodifiableSet(sensitiveColumnIds);
     }
 
     public static class ColumnResolver {
