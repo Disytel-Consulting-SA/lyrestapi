@@ -79,6 +79,9 @@ public abstract class AbstractRepository {
     /** Nombre de la propiedad para valores adicionales */
     public static final String ADDITIONAL_VALUES_PROPERTY = "additionalvalues";
 
+    /** Marcador reservado para valores confidenciales presentes. */
+    public static final String CONFIDENTIAL_VALUE = "[LYRESTAPI_CONFIDENTIAL_VALUE]";
+
     /** Nombre externo preferido para matchear una propiedad del modelo contra una columna. */
     protected String getFieldColumnName(Field field) {
         JsonProperty jsonProperty = field.getAnnotation(JsonProperty.class);
@@ -1177,6 +1180,13 @@ public abstract class AbstractRepository {
 
     /** Setea el valor considerando también el tipo declarado por el modelo de entrada. */
     protected boolean setValue(PO po, M_Column aColumn, Object value, Class<?> fieldType, boolean inserting) throws ModelException {
+        // El marcador de lectura nunca debe persistirse como valor confidencial.
+        if (CONFIDENTIAL_VALUE.equals(value) &&
+                sensitiveColumns(M_Table.get(Env.getCtx(), po.get_TableName())).contains(aColumn.getAD_Column_ID())) {
+            if (inserting)
+                throw new ModelException("No se admite el marcador de valor confidencial durante el alta: " + aColumn.getColumnName());
+            return true;
+        }
         try {
             boolean nullValue = null == value || schemaUtils.getNullValue().equals(value);
             Object convertedValue = nullValue ? null : convertValue(aColumn, value, fieldType);
