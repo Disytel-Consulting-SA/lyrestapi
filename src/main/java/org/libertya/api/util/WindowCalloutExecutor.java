@@ -1,6 +1,11 @@
 package org.libertya.api.util;
 
 import org.libertya.api.common.UserInfo;
+import org.libertya.api.repository.AbstractRepository;
+import org.openXpertya.model.M_Column;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Locale;
 import org.libertya.api.stub.model.WindowCalloutRequest;
 import org.libertya.api.stub.model.WindowCalloutResponse;
 import org.openXpertya.model.MField;
@@ -69,6 +74,13 @@ public class WindowCalloutExecutor {
             }
 
             MTable table = tab.getTableModel();
+            M_Table metadata = M_Table.get(info.getCtx(), tab.getTableName());
+            Set<Integer> sensitiveIds = new SchemaUtils().getSensitiveColumnIds(metadata.getAD_Table_ID());
+            Set<String> sensitiveNames = new HashSet<>();
+            for (M_Column column : metadata.getColumns(false)) {
+                if (sensitiveIds.contains(column.getAD_Column_ID()))
+                    sensitiveNames.add(column.getColumnName().toLowerCase(Locale.ROOT));
+            }
 
             if (inserting) {
                 if (!tab.dataNew(false)) {
@@ -139,6 +151,11 @@ public class WindowCalloutExecutor {
                     throw new IllegalArgumentException("Columna ajena a la pestana: " + columnName);
                 }
 
+                if (sensitiveNames.contains(columnName.toLowerCase(Locale.ROOT)) &&
+                        AbstractRepository.CONFIDENTIAL_VALUE.equals(entry.getValue())) {
+                    continue;
+                }
+
                 table.setValueAt(
                         toCoreValue(field, entry.getValue()),
                         tab.getCurrentRow(),
@@ -155,6 +172,11 @@ public class WindowCalloutExecutor {
 
             if (!changedField.isEditable(true)) {
                 throw new IllegalArgumentException("Campo no editable: " + request.getAdFieldId());
+            }
+
+            if (sensitiveNames.contains(changedColumn.toLowerCase(Locale.ROOT)) &&
+                    AbstractRepository.CONFIDENTIAL_VALUE.equals(request.getValue())) {
+                throw new IllegalArgumentException("El marcador confidencial no es un valor para ejecutar un callout");
             }
 
             Map<String, Object> before = snapshot(tab);
@@ -178,7 +200,11 @@ public class WindowCalloutExecutor {
 
                 if (!changedColumn.equals(columnName)
                         && !Objects.equals(before.get(columnName), entry.getValue())) {
-                    changes.put(columnName, entry.getValue());
+                    Object value = entry.getValue();
+                    if (sensitiveNames.contains(columnName.toLowerCase(Locale.ROOT))) {
+                        value = value == null || value.toString().isEmpty() ? null : AbstractRepository.CONFIDENTIAL_VALUE;
+                    }
+                    changes.put(columnName, value);
                 }
             }
 
