@@ -1,6 +1,9 @@
 package org.libertya.api.util;
 
 import org.libertya.api.common.UserInfo;
+import org.libertya.api.repository.AbstractRepository;
+import org.openXpertya.model.M_Table;
+import org.openXpertya.model.M_Column;
 import org.openXpertya.model.MField;
 import org.openXpertya.model.MFieldVO;
 import org.openXpertya.util.DB;
@@ -113,6 +116,7 @@ public class WindowFieldStateEngine {
 
         List<MField> fields = loadFields(ctx, adTabId, tabInfo, true);
         Map<String, String> values = new LinkedHashMap<>();
+        Set<String> sensitive = sensitiveNames(ctx, tabInfo.adTableId);
 
         for (MField field : fields) {
             Object defaultValue = field.getDefault();
@@ -127,7 +131,9 @@ public class WindowFieldStateEngine {
             field.validateValue();
             String value = toProtocolValue(field.getValue());
             if (value != null) {
-                values.put(field.getColumnName(), value);
+                if (!sensitive.contains(field.getColumnName().toLowerCase(Locale.ROOT))) {
+                    values.put(field.getColumnName(), value);
+                }
             }
         }
 
@@ -174,18 +180,31 @@ public class WindowFieldStateEngine {
 
         List<MField> fields = loadFields(ctx, adTabId, tabInfo, inserting);
         Map<String, String> values = new LinkedHashMap<>();
+        Set<String> sensitive = sensitiveNames(ctx, tabInfo.adTableId);
 
         if (currentValues != null) {
-            values.putAll(currentValues);
+            for (Map.Entry<String, String> entry : currentValues.entrySet()) {
+                String value = entry.getValue();
+                if (sensitive.contains(entry.getKey().toLowerCase(Locale.ROOT))) {
+                    if (value != null && !value.isEmpty())
+                        values.put(entry.getKey(), AbstractRepository.CONFIDENTIAL_VALUE);
+                } else {
+                    values.put(entry.getKey(), value);
+                }
+            }
 
             for (Map.Entry<String, String> entry : currentValues.entrySet()) {
+                if (sensitive.contains(entry.getKey().toLowerCase(Locale.ROOT)) &&
+                        AbstractRepository.CONFIDENTIAL_VALUE.equals(entry.getValue()))
+                    continue;
                 Env.setContext(ctx, WINDOW_NO, TAB_NO, entry.getKey(), entry.getValue());
             }
 
             for (MField field : fields) {
                 String value = currentValues.get(field.getColumnName());
 
-                if (value != null) {
+                if (value != null && !(sensitive.contains(field.getColumnName().toLowerCase(Locale.ROOT)) &&
+                        AbstractRepository.CONFIDENTIAL_VALUE.equals(value))) {
                     field.setValue(value, inserting);
                 }
             }
@@ -211,6 +230,16 @@ public class WindowFieldStateEngine {
         return state;
     }
 
+
+    private Set<String> sensitiveNames(Properties ctx, int tableId) {
+        Set<Integer> ids = new SchemaUtils().getSensitiveColumnIds(tableId);
+        Set<String> names = new HashSet<>();
+        for (M_Column column : M_Table.get(ctx, tableId).getColumns(false)) {
+            if (ids.contains(column.getAD_Column_ID()))
+                names.add(column.getColumnName().toLowerCase(Locale.ROOT));
+        }
+        return names;
+    }
 
     private String toProtocolValue(Object value) {
         if (value == null) {
