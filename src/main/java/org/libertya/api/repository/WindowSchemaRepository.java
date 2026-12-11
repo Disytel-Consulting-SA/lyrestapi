@@ -20,6 +20,8 @@ import java.util.*;
 
 import org.libertya.api.common.UserInfo;
 import org.libertya.api.util.WindowFieldDefaultResolver;
+import org.libertya.api.util.SchemaUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Repository
 public class WindowSchemaRepository {
@@ -52,6 +54,9 @@ public class WindowSchemaRepository {
     private final GenericRepository genericRepository;
     private final ObjectProvider<RequestMappingHandlerMapping> handlerMapping;
     private volatile Set<String> specificCrudMappings;
+
+    @Autowired
+    private SchemaUtils schemaUtils;
 
     public WindowSchemaRepository(List<AbstractRepository> repositories, GenericRepository genericRepository,
             @Qualifier("requestMappingHandlerMapping") ObjectProvider<RequestMappingHandlerMapping> handlerMapping) {
@@ -247,7 +252,6 @@ public class WindowSchemaRepository {
         sql.append("   c.ad_reference_id, ");
         sql.append("   c.ad_reference_value_id, ");
         sql.append("   c.ismandatory, ");
-        sql.append("   c.isencrypted, ");
         sql.append("   c.iskey, ");
         sql.append("   c.isparent, ");
         sql.append("   c.isselectioncolumn, ");
@@ -338,6 +342,7 @@ public class WindowSchemaRepository {
              */
             Map<Integer, String> explicitLinkColumns = new HashMap<>();
             Map<Integer, Integer> fieldProcessIds = new HashMap<>();
+            Map<Integer, Set<Integer>> sensitiveColumnsByTable = new HashMap<>();
 
             while (rs.next()) {
                 /*
@@ -440,6 +445,9 @@ public class WindowSchemaRepository {
                  * Campo de la pestaña.
                  * Combina metadata de AD_Field y AD_Column.
                  */
+                boolean confidential = sensitiveColumnsByTable
+                        .computeIfAbsent(rs.getInt("ad_table_id"), schemaUtils::getSensitiveColumnIds)
+                        .contains(rs.getInt("ad_column_id"));
                 WindowSchemaField field = new WindowSchemaField()
                         .adFieldId(rs.getInt("ad_field_id"))
                         .name(rs.getString("field_name"))
@@ -455,12 +463,12 @@ public class WindowSchemaRepository {
                         .adReferenceId(rs.getInt("ad_reference_id"))
                         .adReferenceValueId(rs.getInt("ad_reference_value_id"))
                         .ismandatory("Y".equals(rs.getString("ismandatory")))
-                        .isencrypted("Y".equals(rs.getString("isencrypted")))
+                        .isencrypted(confidential)
                         .iskey("Y".equals(rs.getString("iskey")))
                         .isparent("Y".equals(rs.getString("isparent")))
                         .isselectioncolumn("Y".equals(rs.getString("isselectioncolumn")))
                         .hasCallout(rs.getString("callout") != null && !rs.getString("callout").trim().isEmpty())
-                        .defaultvalue(WindowFieldDefaultResolver.resolve(
+                        .defaultvalue(confidential ? null : WindowFieldDefaultResolver.resolve(
                                 info,
                                 rs.getInt("ad_reference_id"),
                                 rs.getString("columnname"),
