@@ -26,6 +26,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.sql.PreparedStatement;
@@ -40,6 +43,22 @@ public abstract class AbstractRepository {
 
     @Autowired
     protected SchemaUtils schemaUtils;
+
+    /** Reutiliza la metadata confidencial durante el request, sin cache global. */
+    private Set<Integer> sensitiveColumns(M_Table table) {
+        int tableId = table.getAD_Table_ID();
+        RequestAttributes request = RequestContextHolder.getRequestAttributes();
+        if (request == null)
+            return schemaUtils.getSensitiveColumnIds(tableId);
+        String key = AbstractRepository.class.getName() + ".sensitiveColumns." + tableId;
+        @SuppressWarnings("unchecked")
+        Set<Integer> columns = (Set<Integer>) request.getAttribute(key, RequestAttributes.SCOPE_REQUEST);
+        if (columns == null) {
+            columns = schemaUtils.getSensitiveColumnIds(tableId);
+            request.setAttribute(key, columns, RequestAttributes.SCOPE_REQUEST);
+        }
+        return columns;
+    }
 
     /** Nombre de la tabla asociada a esta entidad  (a definir en el constructor de las subclases) */
     protected String tableName = null;
@@ -767,11 +786,15 @@ public abstract class AbstractRepository {
         Field[] fields = object.getClass().getDeclaredFields();
 
         SchemaUtils.ColumnResolver columnResolver = schemaUtils.getColumnResolver(aPO.get_TableName(), getCtx(info));
+        Set<Integer> sensitive = sensitiveColumns(M_Table.get(getCtx(info), tableName));
         Set<String> assignedColumns = new HashSet<>();
         // Iterar por los campos del objeto, asignando los valores en cada matcheo
         for (Field field : fields) {
             String columnName = getFieldColumnName(field);
             String fieldName = schemaUtils.normalize(columnName);
+            M_Column candidate = columnResolver.resolve(columnName);
+            if (candidate != null && sensitive.contains(candidate.getAD_Column_ID()))
+                continue;
             M_Column assignedColumn = loadValueToEntity(info, aPO, columnResolver, columnName, fieldName, field, object, includeFields);
             if (assignedColumn != null)
                 assignedColumns.add(getColumnIdentity(assignedColumn));
@@ -784,7 +807,7 @@ public abstract class AbstractRepository {
                 ArrayList<Propertiesmap> props = new ArrayList<>();
                 M_Column[] columns = M_Table.get(getCtx(info), tableName).getColumns(false);
                 for (M_Column column : columns) {
-                    if (shouldSkipColumn(column))
+                    if (sensitive.contains(column.getAD_Column_ID()) || shouldSkipColumn(column))
                         continue;
                     String colName = column.getColumnName();
                     Object value = aPO.get_Value(colName);
@@ -843,22 +866,30 @@ public abstract class AbstractRepository {
         PO aPO = getPO(info, tableName, keyColumns, id, trxName);
         if (aPO == null)
             return Optional.empty();
-        Map<String, Object> record = toGenericRecord(info, M_Table.get(getCtx(info), tableName), aPO, filterFields);
-        // La proyección de campos no puede eliminar componentes de la identidad.
+        M_Table table = M_Table.get(getCtx(info), tableName);
+        Set<Integer> sensitive = sensitiveColumns(table);
+        Set<String> sensitiveNames = new HashSet<>();
+        for (M_Column column : table.getColumns(false))
+            if (sensitive.contains(column.getAD_Column_ID()))
+                sensitiveNames.add(column.getColumnName().toLowerCase(Locale.ROOT));
+        Map<String, Object> record = toGenericRecord(info, table, aPO, filterFields);
+        // La identidad prevalece sobre la proyeccion, pero no sobre la confidencialidad.
         for (Map.Entry<String, Object> key : getRecordIdentity(aPO, keyColumns).entrySet())
-            record.put(key.getKey().toLowerCase(java.util.Locale.ROOT), key.getValue());
+            if (!sensitiveNames.contains(key.getKey().toLowerCase(Locale.ROOT)))
+                record.put(key.getKey().toLowerCase(Locale.ROOT), key.getValue());
         return Optional.of(record);
     }
 
     /** Transforma un PO recuperado en un registro generico, independientemente de su clave. */
     private Map<String, Object> toGenericRecord(UserInfo info, M_Table table, PO aPO, String filterFields) throws ModelException, AuthException {
         Set<String> includeFields = getFilterFields(filterFields);
+        Set<Integer> sensitive = sensitiveColumns(table);
         Map<String, Object> record = new LinkedHashMap<>();
         List<Propertiesmap> referencedValues = new ArrayList<>();
         boolean includeReferencedValues = useReferencedValues(info) &&
                 (includeFields == null || includeFields.contains(REFERENCED_VALUES_PROPERTY));
         for (M_Column column : table.getColumns(false)) {
-            if (shouldSkipColumn(column))
+            if (sensitive.contains(column.getAD_Column_ID()) || shouldSkipColumn(column))
                 continue;
             String columnName = column.getColumnName();
             if (includeFields != null && !includeFields.contains(schemaUtils.normalize(columnName)))
