@@ -252,6 +252,31 @@ Non-obvious:
 - To compare against the report, reproduce `fillTable()`'s SQL read-only: running the process writes to
   `T_EstadoDeCuenta`.
 
+## Sales already issued elsewhere (`POST /v1.0/sales`)
+
+Implemented (December 2026, branch `ventas`). Registers a counter sale whose invoice was already issued by another
+system (number and CAE included): order + invoice + shipment, completed, in **one** `Trx`. No payments. Own service
+(`SaleService`, not `AbstractService`): it returns several ids, tells "created" from "already existed", and rolls back
+on any `Throwable` with `close(false)`. **`docs/referencia/ventas-api.md`** is the consumer guide; the design and the
+core evidence live outside this repo, in the analysis that asked for it.
+
+Non-obvious:
+- Amounts are not recalculated: order and invoice run in the core's **TPV mode** (`setTPVInstance`; the public core's
+  `MOrder` also needs `setSkipManualGeneralDiscount`), `C_InvoiceTax` is loaded from the request, and the header totals
+  come from it (`MInvoice.calculateTotalAmounts`). Line net and tax are still recomputed by `MInvoiceLine.beforeSave`
+  from `PriceActual` (4 decimals), which is why the service rejects nets it cannot reproduce.
+- Manual number: set `C_Letra_Comprobante_ID`, `PuntoDeVenta` and `NumeroComprobante` explicitly. With
+  `NumeroComprobante=0`, `beforeSave` takes the doc type's sequence first and that number overwrites the received one.
+- Only `SF` invoice doc types (base key `CI`/`CIMP`), never electronic or fiscal-printer ones: that is the guard against
+  invoicing twice. `DeliveryRule=F` so the shipment completes without stock (the order itself reserved the quantity).
+- Daily cash (`C_POSJournal`): `MPOSJournal.isActivated()/getCurrent()` read the **global** `Env.getCtx()`, so the
+  service never relies on them. If the company uses it for sales (read from `AD_ClientInfo` by SQL), the invoice gets
+  the POS's single **draft** journal with `setIgnorePOSJournalAssigned(true)`; the core accepts a journal of another org.
+- Idempotency is by invoice doc type + number (`SELECT … FOR UPDATE` on the `C_DocType` row; there is no unique index),
+  with `externalsource:externalid` in `Description` as the cross-check.
+- `SaleIntegrationTests` picks everything by SQL and toggles `AD_ClientInfo.POSJournalApplication` for one test,
+  restoring it afterwards.
+
 ## Still planned
 
 - **`factaccts`** (read-only `Fact_Acct`) so a consumer can reconcile what actually got posted. Posting is

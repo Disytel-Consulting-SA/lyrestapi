@@ -1,0 +1,140 @@
+components:
+  schemas:
+    Sale:
+      type: object
+      description: >
+        Venta de mostrador ya emitida en otro sistema: la factura ya tiene numero y CAE, y la mercaderia ya se
+        entrego. Todos los ids son de Libertya. Todos los campos son obligatorios salvo los que dicen lo contrario;
+        si falta alguno, la respuesta es 409 con el detalle.
+      properties:
+        externalsource:
+          type: string
+          description: "Sistema de origen de la venta (ej. posweb). Con externalid forma la marca de la venta"
+        externalid:
+          type: string
+          description: "Identificador de la venta en el sistema de origen (ej. el id del ticket)"
+        c_pos_id:
+          type: integer
+          description: >
+            TPV (C_POS) de Libertya del que salen la lista de precios, el tipo de pedido y el vendedor. El tipo de
+            remito es el del tipo de pedido
+        m_warehouse_id:
+          type: integer
+          description: >
+            Almacen de Libertya del que sale la mercaderia. Pedido, factura y remito van en la organizacion de
+            este almacen
+        dateinvoiced:
+          type: string
+          description: "Fecha y hora de la venta, sin zona horaria: yyyy-MM-dd HH:mm:ss (o yyyy-MM-dd)"
+        c_bpartner_id:
+          type: integer
+          description: "Cliente"
+        c_bpartner_location_id:
+          type: integer
+          description: "Opcional. Direccion de facturacion; si no viene, la primera direccion de facturacion activa del cliente"
+        invoice:
+          $ref: '#/components/schemas/SaleInvoice'
+        lines:
+          type: array
+          description: "Lineas de la venta, al menos una"
+          items:
+            $ref: '#/components/schemas/SaleLine'
+        headerdiscounts:
+          type: array
+          description: "Opcional. Descuentos de cabecera, netos de impuestos"
+          items:
+            $ref: '#/components/schemas/SaleHeaderDiscount'
+        taxes:
+          type: array
+          description: >
+            IVA por alicuota y percepciones, tal como se autorizaron. Es lo que queda en los impuestos de la
+            factura: Libertya no los recalcula
+          items:
+            $ref: '#/components/schemas/SaleTax'
+    SaleInvoice:
+      type: object
+      description: "Datos de la factura ya emitida"
+      properties:
+        c_doctype_id:
+          type: integer
+          description: >
+            Tipo de documento de la factura. Tiene que ser una factura de venta de subtipo Fiscal (SF), ni
+            electronica ni de impresora fiscal, con la letra y el punto de venta del documentno
+        documentno:
+          type: string
+          description: "Numero de la factura: letra + punto de venta (4 digitos) + numero (8 digitos). Ej. B000900000042"
+        cae:
+          type: string
+          description: "Opcional. CAE de la factura. Se guarda tal cual; no se pide nada a AFIP"
+        vtocae:
+          type: string
+          description: "Opcional. Vencimiento del CAE: yyyy-MM-dd"
+        netamount:
+          type: number
+          description: "Neto autorizado, despues de los descuentos de cabecera"
+        taxamount:
+          type: number
+          description: "IVA autorizado"
+        perceptionamount:
+          type: number
+          description: "Percepciones autorizadas (0 si no hay)"
+        grandtotal:
+          type: number
+          description: "Total autorizado"
+    SaleLine:
+      type: object
+      properties:
+        m_product_id:
+          type: integer
+          description: "Articulo. La alicuota de IVA sale del articulo"
+        qty:
+          type: number
+          description: "Cantidad facturada y entregada"
+        priceactual:
+          type: number
+          description: "Precio unitario neto de impuestos, antes del descuento de linea"
+        linediscountamt:
+          type: number
+          description: "Opcional. Descuento de la linea (0 si no hay)"
+        linenetamt:
+          type: number
+          description: "Neto de la linea, despues del descuento de linea y antes de los descuentos de cabecera"
+        taxamt:
+          type: number
+          description: "Opcional. IVA de la linea segun el sistema de origen. Es informativo: el IVA que vale es el de taxes"
+    SaleHeaderDiscount:
+      type: object
+      properties:
+        kind:
+          type: string
+          description: "Opcional. Origen del descuento: customer (del cliente), payment (del medio de pago) u otro"
+        amount:
+          type: number
+          description: "Importe neto del descuento"
+    SaleTax:
+      type: object
+      properties:
+        c_tax_id:
+          type: integer
+          description: "Impuesto de Libertya: una alicuota de IVA o una percepcion"
+        taxbaseamt:
+          type: number
+          description: "Base imponible"
+        taxamt:
+          type: number
+          description: "Importe del impuesto"
+    SaleResult:
+      type: object
+      properties:
+        created:
+          type: boolean
+          description: "true si se crearon los documentos; false si la venta ya existia (reintento)"
+        c_order_id:
+          type: integer
+          description: "Pedido"
+        c_invoice_id:
+          type: integer
+          description: "Factura"
+        m_inout_id:
+          type: integer
+          description: "Remito"

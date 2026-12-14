@@ -16,6 +16,7 @@
 | [`productpos-api.md`](referencia/productpos-api.md) | Integradores que relacionan artículos con proveedores (`/v1.0/productpos`), requisito de los remitos de compra |
 | [`liquidaciones-tarjetas-api.md`](referencia/liquidaciones-tarjetas-api.md) | Integradores que materializan conciliaciones de cobros con tarjeta: liquidaciones, cupones, lotes y conceptos (`/v1.0/creditcardsettlements` y relacionados) |
 | [`estado-de-cuenta-api.md`](referencia/estado-de-cuenta-api.md) | Integradores que necesitan la cuenta corriente de una entidad comercial con el saldo de cada comprobante y cuota (`/v1.0/bpartners/{id}/accountstatement`) |
+| [`ventas-api.md`](referencia/ventas-api.md) | Integradores que registran ventas ya emitidas en otro sistema, con su número y CAE: pedido, factura y remito en una transacción (`/v1.0/sales`) |
 | [`invoice-print.md`](referencia/invoice-print.md) | Impresión de facturas en PDF y cómo regenerar `libs/JasperReports-ngroovy.jar` |
 
 ## `planes/` — diseño, decisiones y evidencia
