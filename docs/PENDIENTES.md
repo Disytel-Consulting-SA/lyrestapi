@@ -219,3 +219,49 @@ Una configuración global de Jackson que ignore los getters de los DTO de `stub/
 `AnnotationIntrospector` que solo acepte los campos con `@JsonProperty`). Cambia la salida de todos los endpoints
 (desaparecen las claves camelCase), así que hay que avisar a los consumidores antes. `AccountStatementJsonConfig`
 hace lo mismo para un solo DTO y sirve de punto de partida.
+
+---
+
+## P8 — `POST /v1.0/posjournals` crea la caja diaria y responde 409
+
+**Detectado:** 2026-12-14, al preparar la caja diaria en borrador que usa `POST /v1.0/sales`.
+**Alcance:** el alta de cajas diarias (`POSJournalController.addPOSJournal` → `AbstractRepository.insertEntity`).
+**Impacto:** medio. El consumidor recibe un error, reintenta y termina con cajas duplicadas. Para `/sales` es peor:
+con la compañía usando caja diaria, el TPV tiene que tener **exactamente una** caja en borrador, y con dos toda venta
+responde 409.
+
+### Qué pasa
+
+Contra `libertya_rel_22ar_for_api_25`, con el core `dev` `Versión 26.09 20261210-1405`:
+
+```
+POST /v1.0/posjournals
+{"c_pos_id":1010225,"ad_org_id":1010300,"ad_user_id":1010717,"datetrx":"2023-06-01 00:00:00","docstatus":"DR","docaction":"PR"}
+→ 409  Error: Imposible realizar la operación solicitada.
+```
+
+Pero la caja quedó creada: `C_POSJournal_ID` 1010243, en borrador, con `created` del mismo instante que el request.
+El mensaje es el que arma `AbstractRepository.parseErrorMsg` cuando `PO.save()` devuelve `false` **sin** dejar error
+en `CLogger`. Como el alta va sin transacción, el `INSERT` ya quedó confirmado cuando `save()` devuelve `false`.
+
+Sin `docstatus` el mismo request falla antes y sin crear nada: `MPOSJournal.beforeSave` controla la caja destino
+cuando el estado no es borrador, y con las dos cajas en 0 responde "El libro de caja destino de efectivo no puede ser
+el mismo que el libro de esta caja diaria". Por eso el request de arriba manda `docstatus: "DR"`.
+
+**Causa sin identificar.** Ya se descartaron:
+- `MPOSJournal.beforeSave`, que pasa;
+- `MPOSJournal`, que no tiene `afterSave`;
+- `PO.saveFinish`, que devuelve el resultado del `INSERT` tal cual;
+- triggers y reglas sobre `C_POSJournal` en esa base, que no hay.
+
+Falta reproducirlo con el log del core en nivel fino para ver qué paso de `PO.saveNew` devuelve `false`.
+
+### Mientras tanto
+
+Crear la caja diaria en borrador desde la ventana del ERP, no por la API. Si se creó por la API, verificar en la base
+antes de reintentar.
+
+### Arreglo propuesto
+
+Primero encontrar qué devuelve `false`. Aparte de eso, `insertEntity` debería hacer el alta en una transacción y
+hacer rollback cuando `save()` falla, para que un error nunca deje el registro creado.
