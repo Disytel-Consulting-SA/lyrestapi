@@ -6,6 +6,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.openXpertya.model.MBPartner;
+import org.openXpertya.model.MBPartnerLocation;
+import org.openXpertya.model.MLocation;
 import org.openXpertya.model.MPOSJournal;
 import org.openXpertya.process.DocAction;
 import org.openXpertya.util.DB;
@@ -137,13 +140,18 @@ public class SaleIntegrationTests extends CommonIntegrationTests {
         }
     }
 
-    /** Cliente activo, con direccion y CUIT, cuya categoria de IVA acepta (o no) la letra frente a la de la compania */
+    /**
+     * Cliente activo, con direccion y CUIT, cuya categoria de IVA acepta (o no) la letra frente a la de la compania.
+     * Todas sus direcciones activas tienen provincia: el endpoint la exige (ver customerAddressWithoutRegionShouldBeRejected)
+     */
     private int findCustomer(String letra, int companyIVA, boolean accepted) throws SQLException {
         String accepts = "EXISTS (SELECT 1 FROM C_Letra_Acepta_IVA la JOIN C_Letra_Comprobante lc ON lc.C_Letra_Comprobante_ID = la.C_Letra_Comprobante_ID " +
                 " WHERE la.IsActive = 'Y' AND la.Categoria_Vendor = ? AND la.Categoria_Customer = bp.C_Categoria_Iva_ID AND lc.Letra = ?)";
         String sql = "SELECT bp.C_BPartner_ID FROM C_BPartner bp " +
                 " WHERE bp.AD_Client_ID = ? AND bp.IsActive = 'Y' AND bp.TrxEnabled = 'Y' AND bp.C_Categoria_Iva_ID IS NOT NULL " +
                 "   AND EXISTS (SELECT 1 FROM C_BPartner_Location l WHERE l.C_BPartner_ID = bp.C_BPartner_ID AND l.IsActive = 'Y') " +
+                "   AND NOT EXISTS (SELECT 1 FROM C_BPartner_Location l JOIN C_Location lo ON lo.C_Location_ID = l.C_Location_ID " +
+                "        WHERE l.C_BPartner_ID = bp.C_BPartner_ID AND l.IsActive = 'Y' AND lo.C_Region_ID IS NULL) " +
                 (accepted
                         ? " AND " + accepts + " AND length(regexp_replace(COALESCE(bp.TaxID, ''), '[^0-9]', '', 'g')) = 11 "
                         // Para el rollback: consumidor final, que no acepta la letra. Su IVA sale del articulo, asi que la
@@ -350,6 +358,36 @@ public class SaleIntegrationTests extends CommonIntegrationTests {
     }
 
     @Test
+    @Order(25)
+    void retryWithOtherDataShouldBeRejected() throws Exception {
+        assumeTrue(invoiceID > 0, "Depende de la venta principal");
+        BigDecimal grandTotal = (BigDecimal) invoiceOf(mainSale).get("grandtotal");
+
+        // El mismo comprobante con otro total: no es un reintento, el sistema emisor tiene otra venta
+        Map<String, Object> otherTotal = new LinkedHashMap<>(mainSale);
+        Map<String, Object> invoice = new LinkedHashMap<>(invoiceOf(mainSale));
+        invoice.put("grandtotal", grandTotal.add(new BigDecimal("0.01")));
+        otherTotal.put("invoice", invoice);
+        ResponseEntity<String> response = post(otherTotal);
+        assertThat(response.getStatusCode().value()).isEqualTo(409);
+        assertThat(response.getBody()).contains("ya esta registrado").contains("C_Invoice_ID=" + invoiceID)
+                .contains("invoice.grandtotal " + grandTotal.toPlainString() + " en Libertya");
+
+        // El mismo comprobante a otro cliente
+        if (otherCustomerID > 0) {
+            Map<String, Object> otherCustomer = new LinkedHashMap<>(mainSale);
+            otherCustomer.put("c_bpartner_id", otherCustomerID);
+            response = post(otherCustomer);
+            assertThat(response.getStatusCode().value()).isEqualTo(409);
+            assertThat(response.getBody()).contains("c_bpartner_id " + customerID + " en Libertya");
+        }
+
+        // No se creo ni se modifico nada
+        assertThat(count("SELECT COUNT(*) FROM C_Order WHERE Description = ?", marker(mainSale))).isEqualTo(1);
+        assertThat(bd("SELECT GrandTotal FROM C_Invoice WHERE C_Invoice_ID = ?", invoiceID)).isEqualByComparingTo(grandTotal);
+    }
+
+    @Test
     @Order(30)
     void numberUsedByAnotherSaleShouldBeRejected() throws Exception {
         assumeTrue(invoiceID > 0, "Depende de la venta principal");
@@ -457,5 +495,39 @@ public class SaleIntegrationTests extends CommonIntegrationTests {
         assertThat(response.getStatusCode().value()).isEqualTo(409);
         assertThat(response.getBody()).contains("m_warehouse_id");
         assertNothingCreated(sale);
+    }
+
+    @Test
+    @Order(90)
+    void customerAddressWithoutRegionShouldBeRejected() throws Exception {
+        assumeData();
+        int countryID = DB.getSQLValue(null,
+                "SELECT l.C_Country_ID FROM C_BPartner_Location bl JOIN C_Location l ON l.C_Location_ID = bl.C_Location_ID " +
+                " WHERE bl.C_BPartner_ID = ? AND bl.IsActive = 'Y' ORDER BY bl.C_BPartner_Location_ID LIMIT 1", customerID);
+        assumeTrue("Y".equals(DB.getSQLValueString(null, "SELECT HasRegion FROM C_Country WHERE C_Country_ID = ?", countryID)),
+                "El pais de la direccion del cliente no tiene provincias");
+
+        // Una direccion con la provincia solo como texto (RegionName): el remito no la acepta
+        MLocation location = new MLocation(Env.getCtx(), countryID, 0, "lyrestapi-tests", null);
+        location.setClientOrg(CLIENT_ID, 0);
+        location.setRegionName("Buenos Aires");
+        assumeTrue(location.save(), "No se pudo crear el domicilio de prueba");
+        MBPartnerLocation bpLocation = new MBPartnerLocation(new MBPartner(Env.getCtx(), customerID, null));
+        bpLocation.setC_Location_ID(location.getC_Location_ID());
+        bpLocation.setName("lyrestapi-tests sin provincia");
+        try {
+            assumeTrue(bpLocation.save(), "No se pudo crear la direccion de prueba del cliente");
+            Map<String, Object> sale = sale("sin-provincia", customerID, nextNumber + 2);
+            sale.put("c_bpartner_location_id", bpLocation.getC_BPartner_Location_ID());
+            ResponseEntity<String> response = post(sale);
+            assertThat(response.getStatusCode().value()).isEqualTo(409);
+            assertThat(response.getBody()).startsWith("Configuracion: la direccion " + bpLocation.getC_BPartner_Location_ID())
+                    .contains("no tiene provincia");
+            assertNothingCreated(sale);
+        } finally {
+            if (bpLocation.getC_BPartner_Location_ID() > 0)
+                bpLocation.delete(true);
+            location.delete(true);
+        }
     }
 }

@@ -86,6 +86,7 @@ empieza con `Configuracion:` y dice qué falta.
 | **Un tipo de factura Fiscal (`SF`) por letra y punto de venta** del sistema que emite (`invoice.c_doctype_id`) | Factura de venta (clave `CI…` o, si es MiPyME, `CIMP…`), subtipo Fiscal, **ni electrónico ni de impresora fiscal**, sin controlador fiscal. Su secuencia tiene la letra y el punto de venta (ej. prefijo `B0009`), y el endpoint los compara con el `documentno` |
 | **Nadie más factura con esos tipos** | Ni el TPV de escritorio ni a mano. Si Libertya emite un número, choca con el siguiente que llegue (`409`) |
 | **El almacén** de cada caja del sistema emisor (`m_warehouse_id`) | Activo y con organización. Los tres documentos van en la organización del almacén |
+| **El cliente** (`c_bpartner_id`) | Activo y con una dirección activa: la de `c_bpartner_location_id` o, si no viene, la primera de facturación. Si el país de esa dirección tiene provincias (Argentina las tiene), la dirección tiene que tener la **provincia elegida** (`C_Region_ID`): el texto libre `RegionName` no alcanza, porque el remito la exige |
 | **El cargo de descuento de documento** (`M_DiscountConfig.DocumentDiscountCharge_ID`) | Solo si llegan ventas con descuentos de cabecera |
 | **Una caja diaria en borrador del TPV** | Solo si la compañía usa caja diaria para ventas (`AD_ClientInfo.IsPOSJournalActive='Y'` y aplicación "Ventas" o "Ambos"). **Exactamente una**, guardada en borrador. **Nunca se abre ni se cierra**: es donde quedan las facturas de la API. Puede ser de otra organización que la de las facturas |
 
@@ -167,8 +168,18 @@ La venta se identifica por **tipo de factura + número**, que Libertya ya trata 
 | Situación | Respuesta |
 |---|---|
 | No existe una factura completada con ese tipo y número | Crea todo: `200`, `created: true` |
-| Existe y su descripción tiene la misma marca `externalsource:externalid` | Es un reintento: `200`, `created: false` y los mismos ids. No crea nada |
+| Existe, su descripción tiene la misma marca `externalsource:externalid` y el request trae los mismos datos | Es un reintento: `200`, `created: false` y los mismos ids. No crea nada |
+| Existe con la misma marca, pero el request trae otros datos | `409`: `Factura: el numero … ya esta registrado para la venta … (C_Invoice_ID=…) con otros datos: invoice.grandtotal 350.89 en Libertya y 350.90 en el request`. No crea ni modifica nada |
 | Existe con otra marca | `409`: `Factura: el numero … ya lo usa otra venta (C_Invoice_ID=…)`. No crea nada |
+
+**Qué se compara en un reintento:** el cliente, `netamount`, `taxamount`, `perceptionamount`, `grandtotal`, cada
+fila de `taxes` (base e importe) y el CAE, si viene en el request y en la factura. Es lo que muestra el libro IVA. Si
+el sistema emisor manda otros importes para un comprobante ya registrado, algo está mal de su lado, y el `409` es
+para que lo vea: no se resuelve reintentando. Las líneas y la fecha no se comparan, porque los totales ya las
+reflejan.
+
+Un reintento **no** vuelve a controlar la configuración de la sección 2: si el TPV o la caja diaria cambiaron desde la
+venta original, igual responde `created: false`.
 
 Dos llamadas simultáneas con el mismo tipo de factura se ejecutan una detrás de otra (lock sobre el tipo de
 documento), así que un reintento que llega mientras la primera todavía corre recibe `created: false`.
@@ -180,7 +191,7 @@ documento), así que un reintento que llega mientras la primera todavía corre r
 | Código | Cuándo |
 |---|---|
 | `200` | Venta creada o ya existente (`created`) |
-| `409` | Request incompleto o que no cierra, configuración incompleta (`Configuracion: …`), número usado por otra venta, o un error de Libertya al crear o completar un documento. El mensaje dice qué documento falló (`Pedido: …`, `Factura: …`, `Remito: …`). **No queda nada creado** |
+| `409` | Request incompleto o que no cierra, configuración incompleta (`Configuracion: …`), número usado por otra venta, venta ya registrada que llega con otros datos (sección 6), o un error de Libertya al crear o completar un documento. El mensaje dice qué documento falló (`Pedido: …`, `Factura: …`, `Remito: …`). **No queda nada creado** |
 | `401` | El token no tiene acceso a alguno de los registros (TPV, almacén, cliente, tipo de documento) |
 | `500` | Error interno (por ejemplo, un core incompatible). También deshace todo |
 

@@ -257,8 +257,9 @@ Non-obvious:
 Implemented (December 2026, branch `ventas`). Registers a counter sale whose invoice was already issued by another
 system (number and CAE included): order + invoice + shipment, completed, in **one** `Trx`. No payments. Own service
 (`SaleService`, not `AbstractService`): it returns several ids, tells "created" from "already existed", and rolls back
-on any `Throwable` with `close(false)`. **`docs/referencia/ventas-api.md`** is the consumer guide; the design and the
-core evidence live outside this repo, in the analysis that asked for it.
+on any `Throwable` with `close(false)`. **`docs/referencia/ventas-api.md`** is the consumer guide;
+**`docs/planes/plan-ventas.md`** has the decisions, why it doesn't follow the repository/`AbstractService` pattern, and
+the core evidence.
 
 Non-obvious:
 - Amounts are not recalculated: order and invoice run in the core's **TPV mode** (`setTPVInstance`; the public core's
@@ -274,8 +275,15 @@ Non-obvious:
   the POS's single **draft** journal with `setIgnorePOSJournalAssigned(true)`; the core accepts a journal of another org.
 - Idempotency is by invoice doc type + number (`SELECT … FOR UPDATE` on the `C_DocType` row; there is no unique index),
   with `externalsource:externalid` in `Description` as the cross-check.
-- `SaleIntegrationTests` picks everything by SQL and toggles `AD_ClientInfo.POSJournalApplication` for one test,
-  restoring it afterwards.
+- A retry (same doc type + number + marker) must carry the same sale: `checkSameSale` compares customer, totals, each
+  tax and CAE, and answers `409` if they differ. It deliberately does not re-run `validate` (config may have changed).
+- The customer's address needs `C_Region_ID` when its country has regions: `MInOut.beforeSave` (public core ≥ 26.09)
+  demands it, and `validateRegion` checks the same thing up front.
+- It drives core internals (TPV mode, `setSkipManualGeneralDiscount`, hand-loaded `C_InvoiceTax`): after changing the
+  core, run the sale tests (`docs/compatibilidad-core.md` §5 step 1b). It does not run on a core fork that lacks
+  `MOrder.setSkipManualGeneralDiscount` (§6.10).
+- `SaleServiceAmountsTests` covers the money math without a DB. `SaleIntegrationTests` picks everything by SQL, toggles
+  `AD_ClientInfo.POSJournalApplication` for one test (restoring it afterwards) and creates/deletes a test address.
 
 ## Still planned
 

@@ -21,6 +21,7 @@ import org.openXpertya.model.MInvoice;
 import org.openXpertya.model.MInvoiceLine;
 import org.openXpertya.model.MInvoiceTax;
 import org.openXpertya.model.MLetraComprobante;
+import org.openXpertya.model.MLocation;
 import org.openXpertya.model.MOrder;
 import org.openXpertya.model.MOrderLine;
 import org.openXpertya.model.MOrderTax;
@@ -76,7 +77,10 @@ import java.util.regex.Pattern;
  * atrapa Exception, y Trx.close() commitea: un Error durante el completado dejaria documentos a medias.
  *
  * Orden: (1) lo minimo para el lock (tipo y numero), (2) lock del tipo de documento y busqueda de la venta existente,
- * (3) el resto de las validaciones, sin escribir nada, (4) pedido, factura y remito, (5) commit.
+ * que tiene que coincidir con el request, (3) el resto de las validaciones, sin escribir nada, (4) pedido, factura y
+ * remito, (5) commit.
+ *
+ * Diseno, decisiones y evidencia del core: docs/planes/plan-ventas.md.
  */
 @Service
 public class SaleService {
@@ -117,7 +121,7 @@ public class SaleService {
         try {
             lockDocType(trx, key.docTypeID);
 
-            SaleResult existing = findExisting(info, key, trxName);
+            SaleResult existing = findExisting(info, sale, key, trxName);
             if (existing != null)
                 return existing;
 
@@ -204,9 +208,10 @@ public class SaleService {
 
     /**
      * Busca la factura de venta completa (CO/CL) con ese tipo y numero. Si existe y tiene la marca de esta venta, es un
-     * reintento: devuelve sus ids. Si tiene otra marca, el numero lo usa otra venta.
+     * reintento: devuelve sus ids, siempre que el request traiga la misma venta (checkSameSale). Si tiene otra marca,
+     * el numero lo usa otra venta.
      */
-    protected SaleResult findExisting(UserInfo info, Key key, String trxName) throws ModelException, SQLException {
+    protected SaleResult findExisting(UserInfo info, Sale sale, Key key, String trxName) throws ModelException, SQLException {
         String sql = "SELECT C_Invoice_ID, C_Order_ID, COALESCE(Description, '') FROM C_Invoice " +
                 " WHERE AD_Client_ID = ? AND IsSOTrx = 'Y' AND C_DocTypeTarget_ID = ? AND DocumentNo = ? " +
                 " AND DocStatus IN ('CO', 'CL') ORDER BY C_Invoice_ID";
@@ -229,6 +234,7 @@ public class SaleService {
             throw new ModelException(String.format(
                     "Factura: el numero %s ya lo usa otra venta (C_Invoice_ID=%d, descripcion '%s'). No se creo nada",
                     key.documentNo, invoiceID, description));
+        checkSameSale(sale, key, invoiceID, trxName);
 
         SaleResult result = new SaleResult();
         result.setCreated(false);
@@ -242,6 +248,100 @@ public class SaleService {
                 result.setMInoutId(inOutID);
         }
         return result;
+    }
+
+    /**
+     * Un reintento tiene que traer la misma venta. Si llega otra cosa con el mismo comprobante, algo esta mal en el
+     * sistema que la emitio y conviene que lo vea: 409 en lugar de created=false. Se compara lo que muestra el libro IVA
+     * (cliente, neto, IVA, percepciones, total y cada impuesto) y el CAE, si viene en los dos. Las lineas y la fecha no:
+     * los totales autorizados ya las reflejan.
+     *
+     * No se corre validate(): controla la configuracion de hoy (TPV, caja diaria, articulos activos), que puede haber
+     * cambiado desde la venta original sin que eso invalide un reintento.
+     */
+    protected void checkSameSale(Sale sale, Key key, int invoiceID, String trxName) throws ModelException, SQLException {
+        SaleInvoice invoice = sale.getInvoice();
+        int bpartnerID = required(sale.getCBpartnerId(), "c_bpartner_id");
+        BigDecimal netAmount = amount(invoice.getNetamount(), "invoice.netamount");
+        BigDecimal taxAmount = amount(invoice.getTaxamount(), "invoice.taxamount");
+        BigDecimal perceptionAmount = invoice.getPerceptionamount() == null ? BigDecimal.ZERO.setScale(AMT_SCALE) : amount(invoice.getPerceptionamount(), "invoice.perceptionamount");
+        BigDecimal grandTotal = amount(invoice.getGrandtotal(), "invoice.grandtotal");
+        String cae = trimToNull(invoice.getCae());
+
+        // c_tax_id -> {base, impuesto}
+        Map<Integer, BigDecimal[]> requested = new LinkedHashMap<>();
+        if (sale.getTaxes() != null) {
+            int n = 0;
+            for (SaleTax t : sale.getTaxes()) {
+                n++;
+                if (t == null)
+                    throw new ModelException("taxes[" + n + "] vacio");
+                int taxID = required(t.getCTaxId(), "taxes[" + n + "].c_tax_id");
+                BigDecimal[] amounts = { amount(t.getTaxbaseamt(), "taxes[" + n + "].taxbaseamt"), amount(t.getTaxamt(), "taxes[" + n + "].taxamt") };
+                if (requested.put(taxID, amounts) != null)
+                    throw new ModelException("El impuesto " + taxID + " esta repetido en taxes");
+            }
+        }
+
+        List<String> diffs = new ArrayList<>();
+        try (PreparedStatement ps = DB.prepareStatement(
+                "SELECT C_BPartner_ID, NetAmount, GrandTotal, cae FROM C_Invoice WHERE C_Invoice_ID = ?", trxName)) {
+            ps.setInt(1, invoiceID);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                if (rs.getInt(1) != bpartnerID)
+                    diffs.add(String.format("c_bpartner_id %d en Libertya y %d en el request", rs.getInt(1), bpartnerID));
+                compareAmount(diffs, "invoice.netamount", rs.getBigDecimal(2), netAmount);
+                compareAmount(diffs, "invoice.grandtotal", rs.getBigDecimal(3), grandTotal);
+                String storedCae = trimToNull(rs.getString(4));
+                if (cae != null && storedCae != null && !cae.equals(storedCae))
+                    diffs.add(String.format("invoice.cae %s en Libertya y %s en el request", storedCae, cae));
+            }
+        }
+
+        Map<Integer, BigDecimal[]> stored = new LinkedHashMap<>();
+        BigDecimal storedTax = BigDecimal.ZERO;
+        BigDecimal storedPerception = BigDecimal.ZERO;
+        try (PreparedStatement ps = DB.prepareStatement(
+                "SELECT it.C_Tax_ID, it.TaxBaseAmt, it.TaxAmt, t.IsPercepcion FROM C_InvoiceTax it " +
+                " JOIN C_Tax t ON t.C_Tax_ID = it.C_Tax_ID WHERE it.C_Invoice_ID = ? ORDER BY it.C_Tax_ID", trxName)) {
+            ps.setInt(1, invoiceID);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    stored.put(rs.getInt(1), new BigDecimal[] { rs.getBigDecimal(2), rs.getBigDecimal(3) });
+                    if ("Y".equals(rs.getString(4)))
+                        storedPerception = storedPerception.add(rs.getBigDecimal(3));
+                    else
+                        storedTax = storedTax.add(rs.getBigDecimal(3));
+                }
+            }
+        }
+        compareAmount(diffs, "invoice.taxamount", storedTax, taxAmount);
+        compareAmount(diffs, "invoice.perceptionamount", storedPerception, perceptionAmount);
+        for (Map.Entry<Integer, BigDecimal[]> e : requested.entrySet()) {
+            BigDecimal[] s = stored.get(e.getKey());
+            if (s == null) {
+                diffs.add("taxes: la factura no tiene el impuesto C_Tax_ID=" + e.getKey());
+                continue;
+            }
+            compareAmount(diffs, "taxes C_Tax_ID=" + e.getKey() + " taxbaseamt", s[0], e.getValue()[0]);
+            compareAmount(diffs, "taxes C_Tax_ID=" + e.getKey() + " taxamt", s[1], e.getValue()[1]);
+        }
+        for (Integer taxID : stored.keySet()) {
+            if (!requested.containsKey(taxID))
+                diffs.add("taxes: falta el impuesto C_Tax_ID=" + taxID + ", que tiene la factura");
+        }
+
+        if (!diffs.isEmpty())
+            throw new ModelException(String.format(
+                    "Factura: el numero %s ya esta registrado para la venta %s (C_Invoice_ID=%d) con otros datos: %s. No se creo ni se modifico nada",
+                    key.documentNo, key.marker, invoiceID, String.join("; ", diffs)));
+    }
+
+    private static void compareAmount(List<String> diffs, String field, BigDecimal stored, BigDecimal requested) {
+        BigDecimal s = scale(stored);
+        if (s.compareTo(requested) != 0)
+            diffs.add(String.format("%s %s en Libertya y %s en el request", field, s.toPlainString(), requested.toPlainString()));
     }
 
     // =====================================================================================================
@@ -320,6 +420,7 @@ public class SaleService {
         ClientOrgAuth.validate(info, bpartner);
         plan.bpartner = bpartner;
         plan.locationID = resolveLocation(ctx, bpartnerID, sale.getCBpartnerLocationId());
+        validateRegion(ctx, bpartner, plan.locationID);
 
         // --- Factura: tipo SF con la letra y el punto de venta del numero, y montos autorizados
         validateInvoice(info, sale.getInvoice(), plan);
@@ -424,19 +525,27 @@ public class SaleService {
                 throw new ModelException(String.format("%sqty x priceactual - linediscountamt da %s y linenetamt es %s",
                         where, expected.setScale(AMT_SCALE, RoundingMode.HALF_UP).toPlainString(), lp.lineNet.toPlainString()));
 
-            // Libertya recalcula el neto de la linea como PriceActual x cantidad, con PriceActual a 4 decimales. El precio
-            // unitario que se guarda es el neto / cantidad; tiene que reproducir el neto exacto.
-            lp.unitPrice = lp.lineNet.divide(lp.qty, PRICE_SCALE, RoundingMode.HALF_UP);
-            BigDecimal recomputed = lp.unitPrice.multiply(lp.qty).setScale(AMT_SCALE, RoundingMode.HALF_DOWN);
-            if (recomputed.compareTo(lp.lineNet) != 0)
-                throw new ModelException(String.format("%sel neto %s no se puede representar con un precio unitario de %d decimales para la cantidad %s (daria %s)",
-                        where, lp.lineNet.toPlainString(), PRICE_SCALE, lp.qty.toPlainString(), recomputed.toPlainString()));
+            lp.unitPrice = unitPrice(lp.lineNet, lp.qty, where);
 
             lp.taxID = resolveLineTax(ctx, lp.productID, plan);
             if (lp.taxID <= 0)
                 throw new ModelException(where + "no se encontro el impuesto del articulo " + product.getValue());
             plan.lines.add(lp);
         }
+    }
+
+    /**
+     * Precio unitario que se guarda: el neto / cantidad, a 4 decimales. Libertya recalcula el neto de la linea como
+     * PriceActual x cantidad (numeric(22,4); HALF_DOWN en MInvoiceLine del core publico), asi que el precio tiene que
+     * reproducir el neto exacto.
+     */
+    protected static BigDecimal unitPrice(BigDecimal lineNet, BigDecimal qty, String where) throws ModelException {
+        BigDecimal price = lineNet.divide(qty, PRICE_SCALE, RoundingMode.HALF_UP);
+        BigDecimal recomputed = price.multiply(qty).setScale(AMT_SCALE, RoundingMode.HALF_DOWN);
+        if (recomputed.compareTo(lineNet) != 0)
+            throw new ModelException(String.format("%sel neto %s no se puede representar con un precio unitario de %d decimales para la cantidad %s (daria %s)",
+                    where, lineNet.toPlainString(), PRICE_SCALE, qty.toPlainString(), recomputed.toPlainString()));
+        return price;
     }
 
     /**
@@ -601,8 +710,25 @@ public class SaleService {
                 "SELECT C_BPartner_Location_ID FROM C_BPartner_Location WHERE C_BPartner_ID = ? AND IsActive = 'Y' " +
                         " ORDER BY CASE WHEN IsBillTo = 'Y' THEN 0 ELSE 1 END, C_BPartner_Location_ID LIMIT 1", bpartnerID);
         if (id <= 0)
-            throw new ModelException("El cliente " + bpartnerID + " no tiene direcciones activas");
+            throw new ModelException("Configuracion: el cliente " + bpartnerID + " no tiene direcciones activas");
         return id;
+    }
+
+    /**
+     * Si el pais de la direccion tiene provincias, la direccion tiene que tener una (C_Region_ID): lo exige
+     * MInOut.beforeSave en el core publico desde 26.09 (commit 50b5d124). Sin este control la venta falla recien en el
+     * remito, con "Rellene los campos obligatorios: Region", sin decir de que cliente ni de que direccion. Es la misma
+     * condicion que la del core; el texto libre RegionName no alcanza.
+     *
+     * La direccion se lee de la base y no del cache de MLocation (30 minutos), para no informar un dato viejo.
+     */
+    protected void validateRegion(Properties ctx, MBPartner bpartner, int locationID) throws ModelException {
+        MBPartnerLocation bpLocation = new MBPartnerLocation(ctx, locationID, null);
+        MLocation location = new MLocation(ctx, bpLocation.getC_Location_ID(), null);
+        if (location.getCountry().isHasRegion() && location.getRegion() == null)
+            throw new ModelException(String.format("Configuracion: la direccion %d (%s) del cliente %s (%d) no tiene provincia " +
+                            "(C_Region_ID) y el remito la exige, porque su pais tiene provincias. El texto libre RegionName no alcanza",
+                    locationID, bpLocation.getName(), bpartner.getName(), bpartner.getC_BPartner_ID()));
     }
 
     /**
@@ -887,19 +1013,15 @@ public class SaleService {
                 groupDiscounts.add(tp.discount);
             }
         }
-        List<BigDecimal> remaining = new ArrayList<>(groupDiscounts);
+        List<BigDecimal> amounts = new ArrayList<>();
+        for (DiscountPlan dp : plan.discounts)
+            amounts.add(dp.amount);
+        List<List<BigDecimal>> split = splitDiscounts(amounts, groupDiscounts);
         for (int k = 0; k < plan.discounts.size(); k++) {
             DiscountPlan dp = plan.discounts.get(k);
             MDocumentDiscount parent = newDocumentDiscount(plan, order, invoice, trxName, dp, plan.linesNet, dp.amount, null);
             save(parent, "Factura, descuento " + dp.description);
-            List<BigDecimal> shares;
-            if (k == plan.discounts.size() - 1) {
-                shares = remaining;
-            } else {
-                shares = allocate(dp.amount, groupDiscounts);
-                for (int g = 0; g < groups.size(); g++)
-                    remaining.set(g, remaining.get(g).subtract(shares.get(g)));
-            }
+            List<BigDecimal> shares = split.get(k);
             for (int g = 0; g < groups.size(); g++) {
                 if (shares.get(g).signum() == 0)
                     continue;
@@ -909,6 +1031,31 @@ public class SaleService {
                 save(child, "Factura, descuento " + dp.description + " de " + tp.name);
             }
         }
+    }
+
+    /**
+     * Reparte cada descuento de cabecera entre las alicuotas, proporcional al descuento de cada alicuota. El ultimo
+     * descuento se queda con lo que falta, para que cada alicuota sume exactamente su descuento.
+     *
+     * @param discounts      el importe de cada descuento de cabecera
+     * @param groupDiscounts el descuento de cada alicuota: neto de sus lineas menos su base autorizada. Suman lo mismo
+     *                       que discounts (lo garantiza validateAmounts)
+     * @return para cada descuento, su parte en cada alicuota
+     */
+    protected static List<List<BigDecimal>> splitDiscounts(List<BigDecimal> discounts, List<BigDecimal> groupDiscounts) {
+        List<List<BigDecimal>> split = new ArrayList<>();
+        List<BigDecimal> remaining = new ArrayList<>(groupDiscounts);
+        for (int k = 0; k < discounts.size(); k++) {
+            if (k == discounts.size() - 1) {
+                split.add(remaining);
+                break;
+            }
+            List<BigDecimal> shares = allocate(discounts.get(k), groupDiscounts);
+            for (int g = 0; g < groupDiscounts.size(); g++)
+                remaining.set(g, remaining.get(g).subtract(shares.get(g)));
+            split.add(shares);
+        }
+        return split;
     }
 
     protected MDocumentDiscount newDocumentDiscount(Plan plan, MOrder order, MInvoice invoice, String trxName,

@@ -71,6 +71,7 @@ La más nueva arriba.
 
 | lyrestapi | Core necesario para compilar | Esquema de base | Verificado | Nota |
 |---|---|---|---|---|
+| desde `bae6c00` (2026-11-10) | Un core que incluya `e1259b8a`, `69d66fde`, `f3439a62` y `0062d41b` (este último, del 2026-11-10). **Hoy solo `dev`**: ningún release los incluye | 26.09 (`28-08-2026`). Ojo: un core `dev` del 2026-11-03 en adelante trae columnas nuevas en el `preinstall_from_26.09`, y `AD_System` no lo refleja (§6.9) | 2026-12-02, `98b26d0` con el core `dev` `Versión 26.09 20261113-1455`: compilación, chequeos de §5 y arranque con el `application.properties` externo, token y GET (listados, por id, genérico) contra una base local. Con un `OXP.jar` sin `0062d41b` en `loader.path`: deducido del código, sin ejecutar | §6.8, §6.9 |
 | desde `01dbeaf` (2026-10-01) | Un core que incluya `e1259b8a`, `69d66fde` y `f3439a62` (los dos últimos, del 2026-10-01). **Hoy solo `dev`**: ningún release los incluye | 26.09 (`28-08-2026`). El `preinstall_from_26.09` de `dev` solo registra callouts de facturas: datos del diccionario, sin columnas nuevas | 2026-11-02, con el core `dev` `Versión 26.09 20261028-2019`: compilación y tests de liquidaciones. Con el `OXP.jar` de una instancia de core customizado en `loader.path`: chequeo estático, sin ejecutar | §6.5, §6.6 |
 | desde `2bdd59b` (2026-09-04) | Un core que incluya `e1259b8a` (2026-09-04). **Hoy solo `dev`**: ningún release lo incluye todavía, el primero va a ser el siguiente a 26.09 | 26.09 (`28-08-2026`). El `preinstall_from_26.09` de `dev` está vacío, así que este core no agrega cambios de esquema | 2026-09-30, con el core `dev@b9213a78` (`Versión 26.09 20260929-2359`): compilación, suite de integración y smoke con una instancia customizada vía `loader.path` | §6.1 |
 | hasta `8ddb196` (2026-09-04) | 26.05 o posterior (sin requisitos posteriores conocidos) | La de su core; ojo con bases anteriores a 26.05 | 2026-09-30: `8ddb196` compila con el core `dev` del 2026-08-25 (`Libertya 20260825-1522`) y `2bdd59b` ya no | §6.2 |
@@ -84,6 +85,12 @@ La más nueva arriba.
 # 1) El core a embeber tiene todo lo que lyrestapi necesita (uno por requisito de la tabla de §4)
 javap -cp $OXP_HOME/lib/OXP.jar org.openXpertya.model.MField | grep -q getAD_Field_ID && echo OK   # §6.1
 javap -cp $OXP_HOME/lib/OXP.jar org.openXpertya.model.MTab | grep -q getQueryDefinition && echo OK  # §6.5
+javap -cp $OXP_HOME/lib/OXP.jar org.openXpertya.model.MRole | grep -q getRecordWhere && echo OK     # §6.8 (javap sin -p no lista los private)
+javap -cp $OXP_HOME/lib/OXP.jar org.openXpertya.model.MOrder | grep -q setSkipManualGeneralDiscount && echo OK  # §6.10, solo POST /sales
+
+# 1b) Si cambió el core respecto del último jar: los tests de POST /sales, que dependen de su comportamiento interno (§6.10)
+DB_NAME=libertya_rel_22ar_for_api_25 ./gradlew test --tests 'org.libertya.api.SaleIntegrationTests' \
+                                                    --tests 'org.libertya.api.service.SaleServiceAmountsTests'
 
 # 2) Qué versión de core se va a embeber
 unzip -p $OXP_HOME/lib/OXP.jar META-INF/MANIFEST.MF | grep Implementation-Version
@@ -96,6 +103,9 @@ unzip -l $X 'org/slf4j/impl/*' | tail -1
 
 # 4) Esquema de la base destino: tiene que coincidir con el DB_VERSION del core embebido (§2)
 psql -h <host> -U <usuario> -d <base> -Atc "SELECT version FROM AD_System"
+#    Con un core `dev` del 2026-11-03 en adelante, además, tiene que dar 2 (§6.9)
+psql -h <host> -U <usuario> -d <base> -Atc "SELECT count(*) FROM information_schema.columns
+  WHERE (table_name, column_name) IN (('c_allocationhdr','exchangerate'), ('gl_journal','c_allocationhdr_id'))"
 
 # 5) Después de desplegar: confirmar en el log de arranque qué core se cargó
 grep "Core de Libertya cargado desde" <log>
@@ -287,6 +297,108 @@ app arrancó y las pruebas funcionales de las liquidaciones de tarjetas dieron b
 **Límite:** en el caso verificado el código propio está en el build del core (un fork), así que el `.default` lo
 trae. Si la customización es un componente que el instalador mezcla en `lib/OXP.jar`, el `.default` **no** tiene sus
 clases y el instalado no se puede usar. Ese caso está abierto: `docs/PENDIENTES.md` P6.
+
+### 6.8 2026-11-10 — lyrestapi usa `MRole.getRecordWhere()`, que el core hizo público en `0062d41b`
+
+**Qué cambió en el core:** el commit `0062d41b` (2026-11-10) cambia la visibilidad de
+`MRole.getRecordWhere(int, String)` de `private` a `public`. Ese método arma la cláusula `WHERE` con las
+restricciones por registro del rol (`AD_Record_Access`: registros incluidos o excluidos) y los bloqueos privados
+del usuario (`MPrivateAccess`). Ningún release lo incluye todavía (`git tag --contains` vacío): solo `dev`. No toca
+el esquema.
+
+**Qué cambió en lyrestapi:** `RecordAccessFilter` (commit `bae6c00`, 2026-11-10) lo usa para que la API respete
+las mismas restricciones por registro que el ERP. Lo llaman `ClientOrgAuth` (lectura por id y modificación de
+registros existentes), `AbstractRepository.filterByRole` (listados y conteos) y `NativeReportGenerator`. Solo
+corre cuando el token trae rol (los que emite `POST /token/context`). Con un token sin rol, el de `POST /token`, no
+se llama.
+
+**Cómo se manifiesta:**
+
+- **Al compilar** con un core anterior: `getRecordWhere(int,java.lang.String) has private access in
+  org.openXpertya.model.MRole`.
+- **En un despliegue normal** (core embebido): nada.
+- **Con el `OXP.jar` de la instancia en `loader.path`** y ese jar sin `0062d41b`: la app arranca, pero toda
+  petición con un token con rol que pase por los caminos de arriba responde **500** (`IllegalAccessError`, que es
+  un `Error` y los controllers no lo atrapan). A diferencia de §6.1 y §6.5, no son unos pocos endpoints: es casi
+  toda la API para esos tokens. Deducido del código, sin ejecutar: no había un `OXP.jar` sin el commit a mano.
+
+**Qué hacer:** compilar con un core que incluya `0062d41b` (hoy, `dev`). Para una instancia que use su propio
+`OXP.jar`, construirlo sobre un core que lo incluya. Chequeo: §5, paso 1.
+
+### 6.9 2026-11-03 — El core `dev` vuelve a cambiar el esquema sin cambiar `DB_VERSION`
+
+**Qué cambió en el core:** del 2026-11-03 al 2026-11-13, el `preinstall_from_26.09` de `dev` sumó columnas
+(`C_AllocationHdr.ExchangeRate` en `b558b617`, `GL_Journal.C_AllocationHdr_ID` en `fe7c3801`), funciones con la tasa
+de cambio propia de los pagos (`e17ac0a6`) y cambios en `currencyrate` y en la vista `c_alldocumentscc_v`. Es la
+tasa de cambio propia en recibos, órdenes de pago y facturas de proveedor. El `DB_VERSION` de `dev` sigue en
+`28-08-2026`, el mismo que `v26.09`.
+
+**Qué cambió en lyrestapi:** nada. Es el caso 2 de §3 (core embebido más nuevo que la base), con una trampa:
+`SELECT version FROM AD_System` da `28-08-2026` tanto en una base 26.09 de release como en una que ya corrió el
+`preinstall` de `dev`, así que el chequeo 4 de §5 no alcanza para distinguirlas.
+
+**Cómo se manifiesta:** con un lyrestapi que embebe un core `dev` del 2026-11-03 en adelante (por ejemplo
+`20261113-1455`) contra una base 26.09 de release, pueden fallar en runtime las operaciones que tocan lo nuevo:
+recibos, órdenes de pago, diferencia de cambio y cuenta corriente. No verificado: es lo que predice §3.
+
+**Qué hacer:** antes de desplegar, confirmar que la base corrió el `preinstall` del core embebido. Chequeo: §5,
+paso 4, la consulta de columnas.
+
+### 6.10 2026-12-15 — `POST /v1.0/sales` depende del comportamiento interno del core y no corre con un core de otra rama
+
+**Qué cambió en el core:** nada nuevo. El endpoint usa `MOrder.setSkipManualGeneralDiscount` y
+`MOrderLine.setSkipManualGeneralDiscount`, que entraron en el core público con `46b35769` (2021-12-20, refactor del
+cálculo de percepciones). `git tag --contains` da `v25.0` en adelante; el repo no tiene tags anteriores. No toca el
+esquema. La tabla de §4 no cambia.
+
+**Qué cambió en lyrestapi:** `SaleService` (rama `ventas`, desde `a093d5a`) registra una venta ya facturada en otro
+sistema sin que Libertya recalcule los importes. Para eso reproduce lo que hace el TPV de escritorio con métodos
+internos del core: modo TPV en pedido y factura, `setSkipManualGeneralDiscount` en el pedido (sin él, el pedido del
+core público recalcula los impuestos aunque esté en modo TPV), `C_OrderTax` y `C_InvoiceTax` cargados a mano,
+`skipAfterAndBeforeSave` y número manual. Diseño y evidencia: `docs/planes/plan-ventas.md`.
+
+**Cómo se manifiesta:**
+
+- **Al compilar con el core público:** nada.
+- **Al actualizar el core embebido:** si el core cambia cómo calcula o completa pedidos y facturas, `SaleService`
+  puede dejar de dar los importes autorizados. `verifyInvoice` controla la factura completada (número, neto, total,
+  cada impuesto y caja diaria) y, si no da, deshace todo y responde `409`: no quedan facturas mal, pero la venta deja
+  de funcionar. Solo los tests lo detectan antes de que llegue a una instalación.
+- **Con el `OXP.jar` de un core de otra rama en `loader.path` (§6.6):** en un fork separado antes de 2021-12 no
+  existen esos dos métodos, así que toda venta responde **500** (`NoSuchMethodError` al crear el pedido). La
+  transacción se deshace y no queda nada creado; el resto de la API no se ve afectado. En ese fork el método ni
+  siquiera hace falta: su `MOrder.calculateTaxTotal` no recalcula con el modo TPV solo (sale con `isTPVInstance()`),
+  mientras que el del core público pide además `isSkipManualGeneralDiscount()`. Pero aunque se salteara esa llamada,
+  el resultado no sería el mismo: en el fork verificado, `MInvoiceLine.setLineNetAmt` redondea con `HALF_UP` y no con
+  `HALF_DOWN`, y el control de precio unitario de `SaleService.unitPrice` sigue al core público. Verificado el
+  2026-12-15 con `javap` sobre el `OXP.jar` de un core de ese tipo (faltan los dos métodos; los de `MInvoice` están) y
+  con su código fuente. La venta no se ejecutó con ese core.
+- **Provincia en el remito:** desde `50b5d124` (2026-06-19, primer release `v26.09`), `MInOut.beforeSave` del core
+  público exige `C_Region_ID` en la dirección del cliente cuando su país tiene provincias. `SaleService` controla lo
+  mismo antes de crear nada, con cualquier core. Con un core público anterior a 26.09, o con un fork sin ese control,
+  el endpoint es más estricto que el core: responde `409 Configuracion: …` a una venta que el core aceptaría. Es a
+  propósito, para que el endpoint se comporte igual en todas las instalaciones.
+
+**Qué hacer:**
+
+- **Después de cambiar el core embebido**, correr los tests de ventas antes de armar el jar (§5, paso 1b).
+- **Con un `OXP.jar` de instancia en `loader.path`**, el chequeo del paso 1 sobre ese jar dice si el endpoint puede
+  correr. Si falla, `POST /sales` no está soportado en esa instalación: adaptarlo a su core es un desarrollo aparte, y
+  hay que probarlo contra su base.
+- **Si se encara para un core de otra rama**, lo que se sabe hoy (verificado contra el fuente y el `OXP.jar` del fork
+  y contra una copia de desarrollo de su base; nada ejecutado):
+  1. **Pedido:** llamar a `setSkipManualGeneralDiscount` solo si el método existe. En el fork alcanza con el modo TPV.
+  2. **Precio unitario:** que `SaleService.unitPrice` siga el redondeo del neto de línea de ese core. Si no, en un
+     empate de redondeo la factura da otro neto que el pedido y la venta responde `409` (se deshace, pero se rechaza
+     una venta válida).
+  3. **Fechas del pedido:** en la instalación verificada, un plugin propio (paquete de sucursales, activo en
+     `AD_PLUGIN`, con su clase dentro del `OXP.jar` de la instalación y también del `.default`) pone en su
+     `preBeforeSave` la fecha de hoy en `DateOrdered`, `DateAcct`, `DatePromised` y `DatePrinted` de todo pedido de
+     venta. El pedido quedaría con otra fecha que la factura y el remito. Hay que decidir si se acepta o cómo evitarlo.
+  4. **Provincia:** decidir si se mantiene el control previo, porque el remito de ese core no la exige.
+  5. **Lo que no se revisó:** los demás plugins y ModelValidators de la instalación.
+  6. **Prueba:** contra una base de la instalación con domicilios reales. La copia de desarrollo verificada casi no
+     tiene `C_Location`, así que no alcanza para el caso completo.
 
 ---
 

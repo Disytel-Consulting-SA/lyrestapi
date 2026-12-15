@@ -27,6 +27,7 @@
 | [`plan-endpoint-generico.md`](planes/plan-endpoint-generico.md) | Implementado (2026-09). La §2 tiene decisiones tomadas a propósito |
 | [`plan-liquidaciones-tarjetas.md`](planes/plan-liquidaciones-tarjetas.md) | Implementado (2026-08/09); pasado a `main` en 2026-11 sin lo propio de la instalación que lo pidió |
 | [`plan-estado-de-cuenta.md`](planes/plan-estado-de-cuenta.md) | Implementado (2026-11). §11 registra qué cambió respecto del plan; quedan verificaciones en una base productiva (§8) |
+| [`plan-ventas.md`](planes/plan-ventas.md) | Implementado (2026-12, rama `ventas`). Por qué no sigue el patrón de los otros documentos (§3) y la evidencia del core (§5) |
 
 Las guías de `referencia/` están escritas para que las lea un integrador (persona o agente de IA) sin conocer
 el código; los `planes/` explican el porqué y no hace falta leerlos para usar la API.
