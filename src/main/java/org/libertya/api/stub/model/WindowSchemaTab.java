@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.libertya.api.stub.model.WindowSchemaField;
@@ -69,11 +70,12 @@ public class WindowSchemaTab   {
   @JsonProperty("isinsertrecord")
   private Boolean isinsertrecord = null;
 
-  @JsonProperty("crud_endpoints")
-  private Map<String, String> crudEndpoints = null;
-
   @JsonProperty("create_endpoint")
   private String createEndpoint = null;
+
+  @JsonProperty("crud_endpoints")
+  @Valid
+  private Map<String, String> crudEndpoints = null;
 
   @JsonProperty("fields")
   @Valid
@@ -250,15 +252,6 @@ public class WindowSchemaTab   {
     this.tablename = tablename;
   }
 
-  public WindowSchemaTab dataEndpointError(String dataEndpointError) {
-    this.dataEndpointError = dataEndpointError;
-    return this;
-  }
-
-  public String getDataEndpointError() { return dataEndpointError; }
-
-  public void setDataEndpointError(String dataEndpointError) { this.dataEndpointError = dataEndpointError; }
-
   public WindowSchemaTab dataEndpoint(String dataEndpoint) {
     this.dataEndpoint = dataEndpoint;
     return this;
@@ -276,6 +269,25 @@ public class WindowSchemaTab   {
 
   public void setDataEndpoint(String dataEndpoint) {
     this.dataEndpoint = dataEndpoint;
+  }
+
+  public WindowSchemaTab dataEndpointError(String dataEndpointError) {
+    this.dataEndpointError = dataEndpointError;
+    return this;
+  }
+
+  /**
+   * Motivo por el cual no está disponible el acceso REST a la pestaña
+   * @return dataEndpointError
+   **/
+  @Schema(description = "Motivo por el cual no está disponible el acceso REST a la pestaña")
+  
+    public String getDataEndpointError() {
+    return dataEndpointError;
+  }
+
+  public void setDataEndpointError(String dataEndpointError) {
+    this.dataEndpointError = dataEndpointError;
   }
 
   public WindowSchemaTab pkColumns(List<String> pkColumns) {
@@ -381,20 +393,6 @@ public class WindowSchemaTab   {
     this.isinsertrecord = isinsertrecord;
   }
 
-  public WindowSchemaTab crudEndpoints(Map<String, String> crudEndpoints) {
-    this.crudEndpoints = crudEndpoints;
-    return this;
-  }
-
-  @Schema(description = "Endpoints disponibles por operación (GET, POST, PUT, DELETE)")
-  public Map<String, String> getCrudEndpoints() {
-    return crudEndpoints;
-  }
-
-  public void setCrudEndpoints(Map<String, String> crudEndpoints) {
-    this.crudEndpoints = crudEndpoints;
-  }
-
   public WindowSchemaTab createEndpoint(String createEndpoint) {
     this.createEndpoint = createEndpoint;
     return this;
@@ -412,6 +410,33 @@ public class WindowSchemaTab   {
 
   public void setCreateEndpoint(String createEndpoint) {
     this.createEndpoint = createEndpoint;
+  }
+
+  public WindowSchemaTab crudEndpoints(Map<String, String> crudEndpoints) {
+    this.crudEndpoints = crudEndpoints;
+    return this;
+  }
+
+  public WindowSchemaTab putCrudEndpointsItem(String key, String crudEndpointsItem) {
+    if (this.crudEndpoints == null) {
+      this.crudEndpoints = new HashMap<>();
+    }
+    this.crudEndpoints.put(key, crudEndpointsItem);
+    return this;
+  }
+
+  /**
+   * Endpoints disponibles por operación (GET, POST, PUT, DELETE). La ausencia de una operación indica que no se anuncia como disponible.
+   * @return crudEndpoints
+   **/
+  @Schema(description = "Endpoints disponibles por operación (GET, POST, PUT, DELETE). La ausencia de una operación indica que no se anuncia como disponible.")
+  
+    public Map<String, String> getCrudEndpoints() {
+    return crudEndpoints;
+  }
+
+  public void setCrudEndpoints(Map<String, String> crudEndpoints) {
+    this.crudEndpoints = crudEndpoints;
   }
 
   public WindowSchemaTab fields(List<WindowSchemaField> fields) {
@@ -468,12 +493,13 @@ public class WindowSchemaTab   {
         Objects.equals(this.isreadonly, windowSchemaTab.isreadonly) &&
         Objects.equals(this.isinsertrecord, windowSchemaTab.isinsertrecord) &&
         Objects.equals(this.createEndpoint, windowSchemaTab.createEndpoint) &&
+        Objects.equals(this.crudEndpoints, windowSchemaTab.crudEndpoints) &&
         Objects.equals(this.fields, windowSchemaTab.fields);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(adTabId, name, description, seqno, tablevel, parentAdTabId, linkColumnname, adTableId, tablename, dataEndpoint, dataEndpointError, pkColumns, whereclause, orderbyclause, isreadonly, isinsertrecord, createEndpoint, fields);
+    return Objects.hash(adTabId, name, description, seqno, tablevel, parentAdTabId, linkColumnname, adTableId, tablename, dataEndpoint, dataEndpointError, pkColumns, whereclause, orderbyclause, isreadonly, isinsertrecord, createEndpoint, crudEndpoints, fields);
   }
 
   @Override
@@ -490,15 +516,15 @@ public class WindowSchemaTab   {
     sb.append("    linkColumnname: ").append(toIndentedString(linkColumnname)).append("\n");
     sb.append("    adTableId: ").append(toIndentedString(adTableId)).append("\n");
     sb.append("    tablename: ").append(toIndentedString(tablename)).append("\n");
-    sb.append("    dataEndpointError: ").append(toIndentedString(dataEndpointError)).append("\n");
     sb.append("    dataEndpoint: ").append(toIndentedString(dataEndpoint)).append("\n");
+    sb.append("    dataEndpointError: ").append(toIndentedString(dataEndpointError)).append("\n");
     sb.append("    pkColumns: ").append(toIndentedString(pkColumns)).append("\n");
     sb.append("    whereclause: ").append(toIndentedString(whereclause)).append("\n");
     sb.append("    orderbyclause: ").append(toIndentedString(orderbyclause)).append("\n");
     sb.append("    isreadonly: ").append(toIndentedString(isreadonly)).append("\n");
     sb.append("    isinsertrecord: ").append(toIndentedString(isinsertrecord)).append("\n");
-    sb.append("    crudEndpoints: ").append(toIndentedString(crudEndpoints)).append("\n");
     sb.append("    createEndpoint: ").append(toIndentedString(createEndpoint)).append("\n");
+    sb.append("    crudEndpoints: ").append(toIndentedString(crudEndpoints)).append("\n");
     sb.append("    fields: ").append(toIndentedString(fields)).append("\n");
     sb.append("}");
     return sb.toString();

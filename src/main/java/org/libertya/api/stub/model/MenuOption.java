@@ -30,7 +30,7 @@ public class MenuOption   {
     WINDOW("window"),
     
     PROCESS("process"),
-
+    
     REPORT("report");
 
     private String value;
