@@ -174,12 +174,12 @@ generateSchema Calendar                 C_Calendar                calendar.yaml 
 generateSchema Journal                  GL_Journal                journal.yaml                  journals                    "('description', 'controlamt', 'c_conversiontype_id', 'gl_journalbatch_id', 'gl_category_id', 'c_acctschema_id')"
 generateSchema JournalLine              GL_JournalLine            journalline.yaml              journallines                "('description', 'c_elementvalue_id', 'c_validcombination_id', 'line', 'qty', 'c_uom_id', 'c_conversiontype_id')"
 
-# Contabilidad - maestros de solo lectura
+# Contabilidad - maestros
 generateSchema ElementValue             C_ElementValue            elementvalue.yaml             elementvalues               "('description', 'accounttype', 'accountsign', 'issummary', 'isdoccontrolled', 'c_element_id', 'validfrom', 'validto')"
 generateSchema AcctSchema               C_AcctSchema              acctschema.yaml               acctschemas                 "('description', 'c_currency_id', 'costingmethod', 'costinglevel', 'isaccrual', 'separator', 'hasalias', 'hascombination')"
 generateSchema GLCategory               GL_Category               glcategory.yaml               glcategories                "('description', 'categorytype', 'isdefault')"
 generateSchema Period                   C_Period                  period.yaml                   periods                     "('description', 'periodtype', 'periodno', 'startdate', 'enddate', 'c_year_id')"
-generateSchema ValidCombination         C_ValidCombination        validcombination.yaml         validcombinations           "('description', 'alias', 'combination', 'account_id', 'm_product_id', 'c_bpartner_id', 'c_project_id', 'c_campaign_id', 'c_activity_id', 'c_salesregion_id', 'ad_orgtrx_id', 'c_acctschema_id')"
+generateSchema ValidCombination         C_ValidCombination        validcombination.yaml         validcombinations
 
 
 # metadata

@@ -30,6 +30,12 @@ components:
         c_campaign_id:
           type: integer
           description: "Campaña de Marketing"
+        c_locfrom_id:
+          type: integer
+          description: "Ubicación desde la que el inventario fue movido"
+        c_locto_id:
+          type: integer
+          description: "Ubicación a la que el inventario fue movido"
         combination:
           type: string
           description: "Cuenta Contable"
@@ -66,6 +72,12 @@ components:
         updatedby:
           type: integer
           description: "Determina quien actualizó el campo"
+        user1_id:
+          type: integer
+          description: "El usuario definió el elemento # 1"
+        user2_id:
+          type: integer
+          description: "El usuario definió el elemento # 2"
         additionalvalues:
           type: array
           items:

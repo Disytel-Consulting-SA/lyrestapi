@@ -46,6 +46,12 @@ public class ValidCombination   {
   @JsonProperty("c_campaign_id")
   private Integer cCampaignId = null;
 
+  @JsonProperty("c_locfrom_id")
+  private Integer cLocfromId = null;
+
+  @JsonProperty("c_locto_id")
+  private Integer cLoctoId = null;
+
   @JsonProperty("combination")
   private String combination = null;
 
@@ -81,6 +87,12 @@ public class ValidCombination   {
 
   @JsonProperty("updatedby")
   private Integer updatedby = null;
+
+  @JsonProperty("user1_id")
+  private Integer user1Id = null;
+
+  @JsonProperty("user2_id")
+  private Integer user2Id = null;
 
   @JsonProperty("additionalvalues")
   @Valid
@@ -263,6 +275,44 @@ public class ValidCombination   {
 
   public void setCCampaignId(Integer cCampaignId) {
     this.cCampaignId = cCampaignId;
+  }
+
+  public ValidCombination cLocfromId(Integer cLocfromId) {
+    this.cLocfromId = cLocfromId;
+    return this;
+  }
+
+  /**
+   * Ubicación desde la que el inventario fue movido
+   * @return cLocfromId
+   **/
+  @Schema(description = "Ubicación desde la que el inventario fue movido")
+  
+    public Integer getCLocfromId() {
+    return cLocfromId;
+  }
+
+  public void setCLocfromId(Integer cLocfromId) {
+    this.cLocfromId = cLocfromId;
+  }
+
+  public ValidCombination cLoctoId(Integer cLoctoId) {
+    this.cLoctoId = cLoctoId;
+    return this;
+  }
+
+  /**
+   * Ubicación a la que el inventario fue movido
+   * @return cLoctoId
+   **/
+  @Schema(description = "Ubicación a la que el inventario fue movido")
+  
+    public Integer getCLoctoId() {
+    return cLoctoId;
+  }
+
+  public void setCLoctoId(Integer cLoctoId) {
+    this.cLoctoId = cLoctoId;
   }
 
   public ValidCombination combination(String combination) {
@@ -500,6 +550,44 @@ public class ValidCombination   {
     this.updatedby = updatedby;
   }
 
+  public ValidCombination user1Id(Integer user1Id) {
+    this.user1Id = user1Id;
+    return this;
+  }
+
+  /**
+   * El usuario definió el elemento # 1
+   * @return user1Id
+   **/
+  @Schema(description = "El usuario definió el elemento # 1")
+  
+    public Integer getUser1Id() {
+    return user1Id;
+  }
+
+  public void setUser1Id(Integer user1Id) {
+    this.user1Id = user1Id;
+  }
+
+  public ValidCombination user2Id(Integer user2Id) {
+    this.user2Id = user2Id;
+    return this;
+  }
+
+  /**
+   * El usuario definió el elemento # 2
+   * @return user2Id
+   **/
+  @Schema(description = "El usuario definió el elemento # 2")
+  
+    public Integer getUser2Id() {
+    return user2Id;
+  }
+
+  public void setUser2Id(Integer user2Id) {
+    this.user2Id = user2Id;
+  }
+
   public ValidCombination additionalvalues(List<Propertiesmap> additionalvalues) {
     this.additionalvalues = additionalvalues;
     return this;
@@ -573,6 +661,8 @@ public class ValidCombination   {
         Objects.equals(this.cActivityId, validCombination.cActivityId) &&
         Objects.equals(this.cBpartnerId, validCombination.cBpartnerId) &&
         Objects.equals(this.cCampaignId, validCombination.cCampaignId) &&
+        Objects.equals(this.cLocfromId, validCombination.cLocfromId) &&
+        Objects.equals(this.cLoctoId, validCombination.cLoctoId) &&
         Objects.equals(this.combination, validCombination.combination) &&
         Objects.equals(this.cProjectId, validCombination.cProjectId) &&
         Objects.equals(this.created, validCombination.created) &&
@@ -585,13 +675,15 @@ public class ValidCombination   {
         Objects.equals(this.mProductId, validCombination.mProductId) &&
         Objects.equals(this.updated, validCombination.updated) &&
         Objects.equals(this.updatedby, validCombination.updatedby) &&
+        Objects.equals(this.user1Id, validCombination.user1Id) &&
+        Objects.equals(this.user2Id, validCombination.user2Id) &&
         Objects.equals(this.additionalvalues, validCombination.additionalvalues) &&
         Objects.equals(this.referencedvalues, validCombination.referencedvalues);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(accountId, adClientId, adOrgId, adOrgtrxId, alias, cAcctschemaId, cActivityId, cBpartnerId, cCampaignId, combination, cProjectId, created, createdby, cSalesregionId, cValidcombinationId, description, isactive, isfullyqualified, mProductId, updated, updatedby, additionalvalues, referencedvalues);
+    return Objects.hash(accountId, adClientId, adOrgId, adOrgtrxId, alias, cAcctschemaId, cActivityId, cBpartnerId, cCampaignId, cLocfromId, cLoctoId, combination, cProjectId, created, createdby, cSalesregionId, cValidcombinationId, description, isactive, isfullyqualified, mProductId, updated, updatedby, user1Id, user2Id, additionalvalues, referencedvalues);
   }
 
   @Override
@@ -608,6 +700,8 @@ public class ValidCombination   {
     sb.append("    cActivityId: ").append(toIndentedString(cActivityId)).append("\n");
     sb.append("    cBpartnerId: ").append(toIndentedString(cBpartnerId)).append("\n");
     sb.append("    cCampaignId: ").append(toIndentedString(cCampaignId)).append("\n");
+    sb.append("    cLocfromId: ").append(toIndentedString(cLocfromId)).append("\n");
+    sb.append("    cLoctoId: ").append(toIndentedString(cLoctoId)).append("\n");
     sb.append("    combination: ").append(toIndentedString(combination)).append("\n");
     sb.append("    cProjectId: ").append(toIndentedString(cProjectId)).append("\n");
     sb.append("    created: ").append(toIndentedString(created)).append("\n");
@@ -620,6 +714,8 @@ public class ValidCombination   {
     sb.append("    mProductId: ").append(toIndentedString(mProductId)).append("\n");
     sb.append("    updated: ").append(toIndentedString(updated)).append("\n");
     sb.append("    updatedby: ").append(toIndentedString(updatedby)).append("\n");
+    sb.append("    user1Id: ").append(toIndentedString(user1Id)).append("\n");
+    sb.append("    user2Id: ").append(toIndentedString(user2Id)).append("\n");
     sb.append("    additionalvalues: ").append(toIndentedString(additionalvalues)).append("\n");
     sb.append("    referencedvalues: ").append(toIndentedString(referencedvalues)).append("\n");
     sb.append("}");
