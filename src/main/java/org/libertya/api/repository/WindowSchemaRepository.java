@@ -31,6 +31,7 @@ public class WindowSchemaRepository {
     private static final int REFERENCE_TABLE_DIRECT = ReferenceMetadataResolver.REFERENCE_TABLE_DIRECT;
     private static final int REFERENCE_YESNO = ReferenceMetadataResolver.REFERENCE_YESNO;
     private static final int REFERENCE_LOCATION = ReferenceMetadataResolver.REFERENCE_LOCATION;
+    private static final int REFERENCE_ACCOUNT = 25;
     private static final int REFERENCE_BUTTON = ReferenceMetadataResolver.REFERENCE_BUTTON;
     private static final int REFERENCE_SEARCH = ReferenceMetadataResolver.REFERENCE_SEARCH;
 
@@ -506,6 +507,7 @@ public class WindowSchemaRepository {
                 resolveBooleanReferences(schema);
                 resolveLookupReferences(schema);
                 resolveLocationReferences(schema);
+                resolveAccountReferences(schema);
                 resolveButtonReferences(schema, fieldProcessIds);
                 resolveVisualReferences(schema);
             }
@@ -1100,6 +1102,22 @@ public class WindowSchemaRepository {
             );
         } finally {
             DB.close(rs, ps);
+        }
+    }
+
+    private void resolveAccountReferences(WindowSchema schema) {
+        if (schema.getTabs() == null) return;
+
+        for (WindowSchemaTab tab : schema.getTabs()) {
+            if (tab.getFields() == null) continue;
+
+            for (WindowSchemaField field : tab.getFields()) {
+                if (field.getAdReferenceId() != null && field.getAdReferenceId() == REFERENCE_ACCOUNT) {
+                    field.setReference(new WindowSchemaReference()
+                            .type("account")
+                            .endpoint("/v1.0/validcombinations"));
+                }
+            }
         }
     }
 
