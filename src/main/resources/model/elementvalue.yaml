@@ -15,12 +15,30 @@ components:
         ad_org_id:
           type: integer
           description: "Entidad organizacional dentro de la compañía"
+        c_bankaccount_id:
+          type: integer
+          description: "Cuenta Bancaria"
+        c_currency_id:
+          type: integer
+          description: "Moneda para este registro"
         c_element_id:
           type: integer
           description: "Elemento de Cuenta"
         c_elementvalue_id:
           type: integer
           description: "Valor del Elemento"
+        cintolo_mandatorycostcenter:
+          type: boolean
+          description: " "
+        cintolo_usesdistributivebase:
+          type: boolean
+          description: " "
+        cintolo_validateddistribution:
+          type: boolean
+          description: " "
+        cintolo_validatedistribution:
+          type: string
+          description: " "
         created:
           type: string
           description: "Fecha de creación de este registro"
@@ -36,9 +54,15 @@ components:
         isadjustable:
           type: boolean
           description: "Ajustable por el índice de inflación"
+        isbankaccount:
+          type: boolean
+          description: "Indica si ésta es la cuenta bancaria"
         isdoccontrolled:
           type: boolean
           description: "Control de cuenta - Si una cuenta es controlada por un documento"
+        isforeigncurrency:
+          type: boolean
+          description: "Saldos en cuentas en moneda extranjera son retenidos en la moneda nominada"
         issummary:
           type: boolean
           description: "Carpeta"

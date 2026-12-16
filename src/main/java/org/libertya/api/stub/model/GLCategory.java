@@ -22,6 +22,9 @@ public class GLCategory   {
   @JsonProperty("ad_client_id")
   private Integer adClientId = null;
 
+  @JsonProperty("ad_componentobjectuid")
+  private String adComponentobjectuid = null;
+
   @JsonProperty("ad_org_id")
   private Integer adOrgId = null;
 
@@ -81,6 +84,25 @@ public class GLCategory   {
 
   public void setAdClientId(Integer adClientId) {
     this.adClientId = adClientId;
+  }
+
+  public GLCategory adComponentobjectuid(String adComponentobjectuid) {
+    this.adComponentobjectuid = adComponentobjectuid;
+    return this;
+  }
+
+  /**
+   *  
+   * @return adComponentobjectuid
+   **/
+  @Schema(description = " ")
+  
+    public String getAdComponentobjectuid() {
+    return adComponentobjectuid;
+  }
+
+  public void setAdComponentobjectuid(String adComponentobjectuid) {
+    this.adComponentobjectuid = adComponentobjectuid;
   }
 
   public GLCategory adOrgId(Integer adOrgId) {
@@ -367,6 +389,7 @@ public class GLCategory   {
     }
     GLCategory glCategory = (GLCategory) o;
     return Objects.equals(this.adClientId, glCategory.adClientId) &&
+        Objects.equals(this.adComponentobjectuid, glCategory.adComponentobjectuid) &&
         Objects.equals(this.adOrgId, glCategory.adOrgId) &&
         Objects.equals(this.categorytype, glCategory.categorytype) &&
         Objects.equals(this.created, glCategory.created) &&
@@ -384,7 +407,7 @@ public class GLCategory   {
 
   @Override
   public int hashCode() {
-    return Objects.hash(adClientId, adOrgId, categorytype, created, createdby, description, glCategoryId, isactive, isdefault, name, updated, updatedby, additionalvalues, referencedvalues);
+    return Objects.hash(adClientId, adComponentobjectuid, adOrgId, categorytype, created, createdby, description, glCategoryId, isactive, isdefault, name, updated, updatedby, additionalvalues, referencedvalues);
   }
 
   @Override
@@ -393,6 +416,7 @@ public class GLCategory   {
     sb.append("class GLCategory {\n");
     
     sb.append("    adClientId: ").append(toIndentedString(adClientId)).append("\n");
+    sb.append("    adComponentobjectuid: ").append(toIndentedString(adComponentobjectuid)).append("\n");
     sb.append("    adOrgId: ").append(toIndentedString(adOrgId)).append("\n");
     sb.append("    categorytype: ").append(toIndentedString(categorytype)).append("\n");
     sb.append("    created: ").append(toIndentedString(created)).append("\n");

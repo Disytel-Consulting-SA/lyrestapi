@@ -36,6 +36,9 @@ components:
         periodtype:
           type: string
           description: "Tipo de período"
+        processing:
+          type: string
+          description: " "
         startdate:
           type: string
           description: "Primer día efectivo (inclusive)"

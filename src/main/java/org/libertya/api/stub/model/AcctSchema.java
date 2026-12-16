@@ -25,6 +25,9 @@ public class AcctSchema   {
   @JsonProperty("ad_org_id")
   private Integer adOrgId = null;
 
+  @JsonProperty("ad_orgonly_id")
+  private Integer adOrgonlyId = null;
+
   @JsonProperty("autoperiodcontrol")
   private Boolean autoperiodcontrol = null;
 
@@ -34,8 +37,14 @@ public class AcctSchema   {
   @JsonProperty("c_currency_id")
   private Integer cCurrencyId = null;
 
+  @JsonProperty("cintolo_onlineaccounting")
+  private Boolean cintoloOnlineaccounting = null;
+
   @JsonProperty("costingmethod")
   private String costingmethod = null;
+
+  @JsonProperty("c_period_id")
+  private Integer cPeriodId = null;
 
   @JsonProperty("created")
   private String created = null;
@@ -70,11 +79,20 @@ public class AcctSchema   {
   @JsonProperty("istradediscountposted")
   private Boolean istradediscountposted = null;
 
+  @JsonProperty("m_amortization_method_id")
+  private Integer mAmortizationMethodId = null;
+
   @JsonProperty("m_costtype_id")
   private Integer mCosttypeId = null;
 
   @JsonProperty("name")
   private String name = null;
+
+  @JsonProperty("period_openfuture")
+  private Integer periodOpenfuture = null;
+
+  @JsonProperty("period_openhistory")
+  private Integer periodOpenhistory = null;
 
   @JsonProperty("separator")
   private String separator = null;
@@ -131,6 +149,25 @@ public class AcctSchema   {
 
   public void setAdOrgId(Integer adOrgId) {
     this.adOrgId = adOrgId;
+  }
+
+  public AcctSchema adOrgonlyId(Integer adOrgonlyId) {
+    this.adOrgonlyId = adOrgonlyId;
+    return this;
+  }
+
+  /**
+   *  
+   * @return adOrgonlyId
+   **/
+  @Schema(description = " ")
+  
+    public Integer getAdOrgonlyId() {
+    return adOrgonlyId;
+  }
+
+  public void setAdOrgonlyId(Integer adOrgonlyId) {
+    this.adOrgonlyId = adOrgonlyId;
   }
 
   public AcctSchema autoperiodcontrol(Boolean autoperiodcontrol) {
@@ -193,6 +230,25 @@ public class AcctSchema   {
     this.cCurrencyId = cCurrencyId;
   }
 
+  public AcctSchema cintoloOnlineaccounting(Boolean cintoloOnlineaccounting) {
+    this.cintoloOnlineaccounting = cintoloOnlineaccounting;
+    return this;
+  }
+
+  /**
+   *  
+   * @return cintoloOnlineaccounting
+   **/
+  @Schema(description = " ")
+  
+    public Boolean isCintoloOnlineaccounting() {
+    return cintoloOnlineaccounting;
+  }
+
+  public void setCintoloOnlineaccounting(Boolean cintoloOnlineaccounting) {
+    this.cintoloOnlineaccounting = cintoloOnlineaccounting;
+  }
+
   public AcctSchema costingmethod(String costingmethod) {
     this.costingmethod = costingmethod;
     return this;
@@ -211,6 +267,25 @@ public class AcctSchema   {
 
   public void setCostingmethod(String costingmethod) {
     this.costingmethod = costingmethod;
+  }
+
+  public AcctSchema cPeriodId(Integer cPeriodId) {
+    this.cPeriodId = cPeriodId;
+    return this;
+  }
+
+  /**
+   * Período de Calendario
+   * @return cPeriodId
+   **/
+  @Schema(description = "Período de Calendario")
+  
+    public Integer getCPeriodId() {
+    return cPeriodId;
+  }
+
+  public void setCPeriodId(Integer cPeriodId) {
+    this.cPeriodId = cPeriodId;
   }
 
   public AcctSchema created(String created) {
@@ -432,6 +507,25 @@ public class AcctSchema   {
     this.istradediscountposted = istradediscountposted;
   }
 
+  public AcctSchema mAmortizationMethodId(Integer mAmortizationMethodId) {
+    this.mAmortizationMethodId = mAmortizationMethodId;
+    return this;
+  }
+
+  /**
+   *  
+   * @return mAmortizationMethodId
+   **/
+  @Schema(description = " ")
+  
+    public Integer getMAmortizationMethodId() {
+    return mAmortizationMethodId;
+  }
+
+  public void setMAmortizationMethodId(Integer mAmortizationMethodId) {
+    this.mAmortizationMethodId = mAmortizationMethodId;
+  }
+
   public AcctSchema mCosttypeId(Integer mCosttypeId) {
     this.mCosttypeId = mCosttypeId;
     return this;
@@ -470,6 +564,44 @@ public class AcctSchema   {
 
   public void setName(String name) {
     this.name = name;
+  }
+
+  public AcctSchema periodOpenfuture(Integer periodOpenfuture) {
+    this.periodOpenfuture = periodOpenfuture;
+    return this;
+  }
+
+  /**
+   * Número de días a futuro que es posible registrar (basado en la fecha del sistema)
+   * @return periodOpenfuture
+   **/
+  @Schema(description = "Número de días a futuro que es posible registrar (basado en la fecha del sistema)")
+  
+    public Integer getPeriodOpenfuture() {
+    return periodOpenfuture;
+  }
+
+  public void setPeriodOpenfuture(Integer periodOpenfuture) {
+    this.periodOpenfuture = periodOpenfuture;
+  }
+
+  public AcctSchema periodOpenhistory(Integer periodOpenhistory) {
+    this.periodOpenhistory = periodOpenhistory;
+    return this;
+  }
+
+  /**
+   * Número de días en el pasado que es posible registrar (basado en la fecha del sistema)
+   * @return periodOpenhistory
+   **/
+  @Schema(description = "Número de días en el pasado que es posible registrar (basado en la fecha del sistema)")
+  
+    public Integer getPeriodOpenhistory() {
+    return periodOpenhistory;
+  }
+
+  public void setPeriodOpenhistory(Integer periodOpenhistory) {
+    this.periodOpenhistory = periodOpenhistory;
   }
 
   public AcctSchema separator(String separator) {
@@ -598,10 +730,13 @@ public class AcctSchema   {
     AcctSchema acctSchema = (AcctSchema) o;
     return Objects.equals(this.adClientId, acctSchema.adClientId) &&
         Objects.equals(this.adOrgId, acctSchema.adOrgId) &&
+        Objects.equals(this.adOrgonlyId, acctSchema.adOrgonlyId) &&
         Objects.equals(this.autoperiodcontrol, acctSchema.autoperiodcontrol) &&
         Objects.equals(this.cAcctschemaId, acctSchema.cAcctschemaId) &&
         Objects.equals(this.cCurrencyId, acctSchema.cCurrencyId) &&
+        Objects.equals(this.cintoloOnlineaccounting, acctSchema.cintoloOnlineaccounting) &&
         Objects.equals(this.costingmethod, acctSchema.costingmethod) &&
+        Objects.equals(this.cPeriodId, acctSchema.cPeriodId) &&
         Objects.equals(this.created, acctSchema.created) &&
         Objects.equals(this.createdby, acctSchema.createdby) &&
         Objects.equals(this.description, acctSchema.description) &&
@@ -613,8 +748,11 @@ public class AcctSchema   {
         Objects.equals(this.isactive, acctSchema.isactive) &&
         Objects.equals(this.isdiscountcorrectstax, acctSchema.isdiscountcorrectstax) &&
         Objects.equals(this.istradediscountposted, acctSchema.istradediscountposted) &&
+        Objects.equals(this.mAmortizationMethodId, acctSchema.mAmortizationMethodId) &&
         Objects.equals(this.mCosttypeId, acctSchema.mCosttypeId) &&
         Objects.equals(this.name, acctSchema.name) &&
+        Objects.equals(this.periodOpenfuture, acctSchema.periodOpenfuture) &&
+        Objects.equals(this.periodOpenhistory, acctSchema.periodOpenhistory) &&
         Objects.equals(this.separator, acctSchema.separator) &&
         Objects.equals(this.updated, acctSchema.updated) &&
         Objects.equals(this.updatedby, acctSchema.updatedby) &&
@@ -624,7 +762,7 @@ public class AcctSchema   {
 
   @Override
   public int hashCode() {
-    return Objects.hash(adClientId, adOrgId, autoperiodcontrol, cAcctschemaId, cCurrencyId, costingmethod, created, createdby, description, factacctbalanceactive, gaap, hasalias, hascombination, isaccrual, isactive, isdiscountcorrectstax, istradediscountposted, mCosttypeId, name, separator, updated, updatedby, additionalvalues, referencedvalues);
+    return Objects.hash(adClientId, adOrgId, adOrgonlyId, autoperiodcontrol, cAcctschemaId, cCurrencyId, cintoloOnlineaccounting, costingmethod, cPeriodId, created, createdby, description, factacctbalanceactive, gaap, hasalias, hascombination, isaccrual, isactive, isdiscountcorrectstax, istradediscountposted, mAmortizationMethodId, mCosttypeId, name, periodOpenfuture, periodOpenhistory, separator, updated, updatedby, additionalvalues, referencedvalues);
   }
 
   @Override
@@ -634,10 +772,13 @@ public class AcctSchema   {
     
     sb.append("    adClientId: ").append(toIndentedString(adClientId)).append("\n");
     sb.append("    adOrgId: ").append(toIndentedString(adOrgId)).append("\n");
+    sb.append("    adOrgonlyId: ").append(toIndentedString(adOrgonlyId)).append("\n");
     sb.append("    autoperiodcontrol: ").append(toIndentedString(autoperiodcontrol)).append("\n");
     sb.append("    cAcctschemaId: ").append(toIndentedString(cAcctschemaId)).append("\n");
     sb.append("    cCurrencyId: ").append(toIndentedString(cCurrencyId)).append("\n");
+    sb.append("    cintoloOnlineaccounting: ").append(toIndentedString(cintoloOnlineaccounting)).append("\n");
     sb.append("    costingmethod: ").append(toIndentedString(costingmethod)).append("\n");
+    sb.append("    cPeriodId: ").append(toIndentedString(cPeriodId)).append("\n");
     sb.append("    created: ").append(toIndentedString(created)).append("\n");
     sb.append("    createdby: ").append(toIndentedString(createdby)).append("\n");
     sb.append("    description: ").append(toIndentedString(description)).append("\n");
@@ -649,8 +790,11 @@ public class AcctSchema   {
     sb.append("    isactive: ").append(toIndentedString(isactive)).append("\n");
     sb.append("    isdiscountcorrectstax: ").append(toIndentedString(isdiscountcorrectstax)).append("\n");
     sb.append("    istradediscountposted: ").append(toIndentedString(istradediscountposted)).append("\n");
+    sb.append("    mAmortizationMethodId: ").append(toIndentedString(mAmortizationMethodId)).append("\n");
     sb.append("    mCosttypeId: ").append(toIndentedString(mCosttypeId)).append("\n");
     sb.append("    name: ").append(toIndentedString(name)).append("\n");
+    sb.append("    periodOpenfuture: ").append(toIndentedString(periodOpenfuture)).append("\n");
+    sb.append("    periodOpenhistory: ").append(toIndentedString(periodOpenhistory)).append("\n");
     sb.append("    separator: ").append(toIndentedString(separator)).append("\n");
     sb.append("    updated: ").append(toIndentedString(updated)).append("\n");
     sb.append("    updatedby: ").append(toIndentedString(updatedby)).append("\n");

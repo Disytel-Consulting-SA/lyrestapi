@@ -9,6 +9,9 @@ components:
         ad_org_id:
           type: integer
           description: "Entidad organizacional dentro de la compañía"
+        ad_orgonly_id:
+          type: integer
+          description: " "
         autoperiodcontrol:
           type: boolean
           description: "Si es seleccionado; los períodos son abiertos y cerrados automáticamente"
@@ -18,9 +21,15 @@ components:
         c_currency_id:
           type: integer
           description: "Moneda para este registro"
+        cintolo_onlineaccounting:
+          type: boolean
+          description: " "
         costingmethod:
           type: string
           description: "Indica cómo serán calculados los Costos"
+        c_period_id:
+          type: integer
+          description: "Período de Calendario"
         created:
           type: string
           description: "Fecha de creación de este registro"
@@ -54,12 +63,21 @@ components:
         istradediscountposted:
           type: boolean
           description: "Genera registro para descuentos comerciales"
+        m_amortization_method_id:
+          type: integer
+          description: " "
         m_costtype_id:
           type: integer
           description: "Tipo de Coste"
         name:
           type: string
           description: "Identificador alfanumérico de la Entidad"
+        period_openfuture:
+          type: integer
+          description: "Número de días a futuro que es posible registrar (basado en la fecha del sistema)"
+        period_openhistory:
+          type: integer
+          description: "Número de días en el pasado que es posible registrar (basado en la fecha del sistema)"
         separator:
           type: string
           description: "Separador de los Elementos de la cuenta"

@@ -31,11 +31,29 @@ public class ElementValue   {
   @JsonProperty("ad_org_id")
   private Integer adOrgId = null;
 
+  @JsonProperty("c_bankaccount_id")
+  private Integer cBankaccountId = null;
+
+  @JsonProperty("c_currency_id")
+  private Integer cCurrencyId = null;
+
   @JsonProperty("c_element_id")
   private Integer cElementId = null;
 
   @JsonProperty("c_elementvalue_id")
   private Integer cElementvalueId = null;
+
+  @JsonProperty("cintolo_mandatorycostcenter")
+  private Boolean cintoloMandatorycostcenter = null;
+
+  @JsonProperty("cintolo_usesdistributivebase")
+  private Boolean cintoloUsesdistributivebase = null;
+
+  @JsonProperty("cintolo_validateddistribution")
+  private Boolean cintoloValidateddistribution = null;
+
+  @JsonProperty("cintolo_validatedistribution")
+  private String cintoloValidatedistribution = null;
 
   @JsonProperty("created")
   private String created = null;
@@ -52,8 +70,14 @@ public class ElementValue   {
   @JsonProperty("isadjustable")
   private Boolean isadjustable = null;
 
+  @JsonProperty("isbankaccount")
+  private Boolean isbankaccount = null;
+
   @JsonProperty("isdoccontrolled")
   private Boolean isdoccontrolled = null;
+
+  @JsonProperty("isforeigncurrency")
+  private Boolean isforeigncurrency = null;
 
   @JsonProperty("issummary")
   private Boolean issummary = null;
@@ -176,6 +200,44 @@ public class ElementValue   {
     this.adOrgId = adOrgId;
   }
 
+  public ElementValue cBankaccountId(Integer cBankaccountId) {
+    this.cBankaccountId = cBankaccountId;
+    return this;
+  }
+
+  /**
+   * Cuenta Bancaria
+   * @return cBankaccountId
+   **/
+  @Schema(description = "Cuenta Bancaria")
+  
+    public Integer getCBankaccountId() {
+    return cBankaccountId;
+  }
+
+  public void setCBankaccountId(Integer cBankaccountId) {
+    this.cBankaccountId = cBankaccountId;
+  }
+
+  public ElementValue cCurrencyId(Integer cCurrencyId) {
+    this.cCurrencyId = cCurrencyId;
+    return this;
+  }
+
+  /**
+   * Moneda para este registro
+   * @return cCurrencyId
+   **/
+  @Schema(description = "Moneda para este registro")
+  
+    public Integer getCCurrencyId() {
+    return cCurrencyId;
+  }
+
+  public void setCCurrencyId(Integer cCurrencyId) {
+    this.cCurrencyId = cCurrencyId;
+  }
+
   public ElementValue cElementId(Integer cElementId) {
     this.cElementId = cElementId;
     return this;
@@ -214,6 +276,82 @@ public class ElementValue   {
 
   public void setCElementvalueId(Integer cElementvalueId) {
     this.cElementvalueId = cElementvalueId;
+  }
+
+  public ElementValue cintoloMandatorycostcenter(Boolean cintoloMandatorycostcenter) {
+    this.cintoloMandatorycostcenter = cintoloMandatorycostcenter;
+    return this;
+  }
+
+  /**
+   *  
+   * @return cintoloMandatorycostcenter
+   **/
+  @Schema(description = " ")
+  
+    public Boolean isCintoloMandatorycostcenter() {
+    return cintoloMandatorycostcenter;
+  }
+
+  public void setCintoloMandatorycostcenter(Boolean cintoloMandatorycostcenter) {
+    this.cintoloMandatorycostcenter = cintoloMandatorycostcenter;
+  }
+
+  public ElementValue cintoloUsesdistributivebase(Boolean cintoloUsesdistributivebase) {
+    this.cintoloUsesdistributivebase = cintoloUsesdistributivebase;
+    return this;
+  }
+
+  /**
+   *  
+   * @return cintoloUsesdistributivebase
+   **/
+  @Schema(description = " ")
+  
+    public Boolean isCintoloUsesdistributivebase() {
+    return cintoloUsesdistributivebase;
+  }
+
+  public void setCintoloUsesdistributivebase(Boolean cintoloUsesdistributivebase) {
+    this.cintoloUsesdistributivebase = cintoloUsesdistributivebase;
+  }
+
+  public ElementValue cintoloValidateddistribution(Boolean cintoloValidateddistribution) {
+    this.cintoloValidateddistribution = cintoloValidateddistribution;
+    return this;
+  }
+
+  /**
+   *  
+   * @return cintoloValidateddistribution
+   **/
+  @Schema(description = " ")
+  
+    public Boolean isCintoloValidateddistribution() {
+    return cintoloValidateddistribution;
+  }
+
+  public void setCintoloValidateddistribution(Boolean cintoloValidateddistribution) {
+    this.cintoloValidateddistribution = cintoloValidateddistribution;
+  }
+
+  public ElementValue cintoloValidatedistribution(String cintoloValidatedistribution) {
+    this.cintoloValidatedistribution = cintoloValidatedistribution;
+    return this;
+  }
+
+  /**
+   *  
+   * @return cintoloValidatedistribution
+   **/
+  @Schema(description = " ")
+  
+    public String getCintoloValidatedistribution() {
+    return cintoloValidatedistribution;
+  }
+
+  public void setCintoloValidatedistribution(String cintoloValidatedistribution) {
+    this.cintoloValidatedistribution = cintoloValidatedistribution;
   }
 
   public ElementValue created(String created) {
@@ -315,6 +453,25 @@ public class ElementValue   {
     this.isadjustable = isadjustable;
   }
 
+  public ElementValue isbankaccount(Boolean isbankaccount) {
+    this.isbankaccount = isbankaccount;
+    return this;
+  }
+
+  /**
+   * Indica si ésta es la cuenta bancaria
+   * @return isbankaccount
+   **/
+  @Schema(description = "Indica si ésta es la cuenta bancaria")
+  
+    public Boolean isIsbankaccount() {
+    return isbankaccount;
+  }
+
+  public void setIsbankaccount(Boolean isbankaccount) {
+    this.isbankaccount = isbankaccount;
+  }
+
   public ElementValue isdoccontrolled(Boolean isdoccontrolled) {
     this.isdoccontrolled = isdoccontrolled;
     return this;
@@ -332,6 +489,25 @@ public class ElementValue   {
 
   public void setIsdoccontrolled(Boolean isdoccontrolled) {
     this.isdoccontrolled = isdoccontrolled;
+  }
+
+  public ElementValue isforeigncurrency(Boolean isforeigncurrency) {
+    this.isforeigncurrency = isforeigncurrency;
+    return this;
+  }
+
+  /**
+   * Saldos en cuentas en moneda extranjera son retenidos en la moneda nominada
+   * @return isforeigncurrency
+   **/
+  @Schema(description = "Saldos en cuentas en moneda extranjera son retenidos en la moneda nominada")
+  
+    public Boolean isIsforeigncurrency() {
+    return isforeigncurrency;
+  }
+
+  public void setIsforeigncurrency(Boolean isforeigncurrency) {
+    this.isforeigncurrency = isforeigncurrency;
   }
 
   public ElementValue issummary(Boolean issummary) {
@@ -620,14 +796,22 @@ public class ElementValue   {
         Objects.equals(this.accounttype, elementValue.accounttype) &&
         Objects.equals(this.adClientId, elementValue.adClientId) &&
         Objects.equals(this.adOrgId, elementValue.adOrgId) &&
+        Objects.equals(this.cBankaccountId, elementValue.cBankaccountId) &&
+        Objects.equals(this.cCurrencyId, elementValue.cCurrencyId) &&
         Objects.equals(this.cElementId, elementValue.cElementId) &&
         Objects.equals(this.cElementvalueId, elementValue.cElementvalueId) &&
+        Objects.equals(this.cintoloMandatorycostcenter, elementValue.cintoloMandatorycostcenter) &&
+        Objects.equals(this.cintoloUsesdistributivebase, elementValue.cintoloUsesdistributivebase) &&
+        Objects.equals(this.cintoloValidateddistribution, elementValue.cintoloValidateddistribution) &&
+        Objects.equals(this.cintoloValidatedistribution, elementValue.cintoloValidatedistribution) &&
         Objects.equals(this.created, elementValue.created) &&
         Objects.equals(this.createdby, elementValue.createdby) &&
         Objects.equals(this.description, elementValue.description) &&
         Objects.equals(this.isactive, elementValue.isactive) &&
         Objects.equals(this.isadjustable, elementValue.isadjustable) &&
+        Objects.equals(this.isbankaccount, elementValue.isbankaccount) &&
         Objects.equals(this.isdoccontrolled, elementValue.isdoccontrolled) &&
+        Objects.equals(this.isforeigncurrency, elementValue.isforeigncurrency) &&
         Objects.equals(this.issummary, elementValue.issummary) &&
         Objects.equals(this.name, elementValue.name) &&
         Objects.equals(this.postactual, elementValue.postactual) &&
@@ -645,7 +829,7 @@ public class ElementValue   {
 
   @Override
   public int hashCode() {
-    return Objects.hash(accountsign, accounttype, adClientId, adOrgId, cElementId, cElementvalueId, created, createdby, description, isactive, isadjustable, isdoccontrolled, issummary, name, postactual, postbudget, postencumbrance, poststatistical, updated, updatedby, validfrom, validto, value, additionalvalues, referencedvalues);
+    return Objects.hash(accountsign, accounttype, adClientId, adOrgId, cBankaccountId, cCurrencyId, cElementId, cElementvalueId, cintoloMandatorycostcenter, cintoloUsesdistributivebase, cintoloValidateddistribution, cintoloValidatedistribution, created, createdby, description, isactive, isadjustable, isbankaccount, isdoccontrolled, isforeigncurrency, issummary, name, postactual, postbudget, postencumbrance, poststatistical, updated, updatedby, validfrom, validto, value, additionalvalues, referencedvalues);
   }
 
   @Override
@@ -657,14 +841,22 @@ public class ElementValue   {
     sb.append("    accounttype: ").append(toIndentedString(accounttype)).append("\n");
     sb.append("    adClientId: ").append(toIndentedString(adClientId)).append("\n");
     sb.append("    adOrgId: ").append(toIndentedString(adOrgId)).append("\n");
+    sb.append("    cBankaccountId: ").append(toIndentedString(cBankaccountId)).append("\n");
+    sb.append("    cCurrencyId: ").append(toIndentedString(cCurrencyId)).append("\n");
     sb.append("    cElementId: ").append(toIndentedString(cElementId)).append("\n");
     sb.append("    cElementvalueId: ").append(toIndentedString(cElementvalueId)).append("\n");
+    sb.append("    cintoloMandatorycostcenter: ").append(toIndentedString(cintoloMandatorycostcenter)).append("\n");
+    sb.append("    cintoloUsesdistributivebase: ").append(toIndentedString(cintoloUsesdistributivebase)).append("\n");
+    sb.append("    cintoloValidateddistribution: ").append(toIndentedString(cintoloValidateddistribution)).append("\n");
+    sb.append("    cintoloValidatedistribution: ").append(toIndentedString(cintoloValidatedistribution)).append("\n");
     sb.append("    created: ").append(toIndentedString(created)).append("\n");
     sb.append("    createdby: ").append(toIndentedString(createdby)).append("\n");
     sb.append("    description: ").append(toIndentedString(description)).append("\n");
     sb.append("    isactive: ").append(toIndentedString(isactive)).append("\n");
     sb.append("    isadjustable: ").append(toIndentedString(isadjustable)).append("\n");
+    sb.append("    isbankaccount: ").append(toIndentedString(isbankaccount)).append("\n");
     sb.append("    isdoccontrolled: ").append(toIndentedString(isdoccontrolled)).append("\n");
+    sb.append("    isforeigncurrency: ").append(toIndentedString(isforeigncurrency)).append("\n");
     sb.append("    issummary: ").append(toIndentedString(issummary)).append("\n");
     sb.append("    name: ").append(toIndentedString(name)).append("\n");
     sb.append("    postactual: ").append(toIndentedString(postactual)).append("\n");

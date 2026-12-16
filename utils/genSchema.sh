@@ -175,10 +175,10 @@ generateSchema Journal                  GL_Journal                journal.yaml  
 generateSchema JournalLine              GL_JournalLine            journalline.yaml              journallines                "('description', 'c_elementvalue_id', 'c_validcombination_id', 'line', 'qty', 'c_uom_id', 'c_conversiontype_id')"
 
 # Contabilidad - maestros
-generateSchema ElementValue             C_ElementValue            elementvalue.yaml             elementvalues               "('description', 'accounttype', 'accountsign', 'issummary', 'isdoccontrolled', 'c_element_id', 'validfrom', 'validto')"
-generateSchema AcctSchema               C_AcctSchema              acctschema.yaml               acctschemas                 "('description', 'c_currency_id', 'costingmethod', 'costinglevel', 'isaccrual', 'separator', 'hasalias', 'hascombination')"
-generateSchema GLCategory               GL_Category               glcategory.yaml               glcategories                "('description', 'categorytype', 'isdefault')"
-generateSchema Period                   C_Period                  period.yaml                   periods                     "('description', 'periodtype', 'periodno', 'startdate', 'enddate', 'c_year_id')"
+generateSchema ElementValue             C_ElementValue            elementvalue.yaml             elementvalues
+generateSchema AcctSchema               C_AcctSchema              acctschema.yaml               acctschemas
+generateSchema GLCategory               GL_Category               glcategory.yaml               glcategories
+generateSchema Period                   C_Period                  period.yaml                   periods
 generateSchema ValidCombination         C_ValidCombination        validcombination.yaml         validcombinations
 
 

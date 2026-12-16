@@ -6,6 +6,9 @@ components:
         ad_client_id:
           type: integer
           description: "Compañía o empresa que utiliza ésta instalación"
+        ad_componentobjectuid:
+          type: string
+          description: " "
         ad_org_id:
           type: integer
           description: "Entidad organizacional dentro de la compañía"

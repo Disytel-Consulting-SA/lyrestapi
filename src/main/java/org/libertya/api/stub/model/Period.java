@@ -52,6 +52,9 @@ public class Period   {
   @JsonProperty("periodtype")
   private String periodtype = null;
 
+  @JsonProperty("processing")
+  private String processing = null;
+
   @JsonProperty("startdate")
   private String startdate = null;
 
@@ -288,6 +291,25 @@ public class Period   {
     this.periodtype = periodtype;
   }
 
+  public Period processing(String processing) {
+    this.processing = processing;
+    return this;
+  }
+
+  /**
+   *  
+   * @return processing
+   **/
+  @Schema(description = " ")
+  
+    public String getProcessing() {
+    return processing;
+  }
+
+  public void setProcessing(String processing) {
+    this.processing = processing;
+  }
+
   public Period startdate(String startdate) {
     this.startdate = startdate;
     return this;
@@ -423,6 +445,7 @@ public class Period   {
         Objects.equals(this.name, period.name) &&
         Objects.equals(this.periodno, period.periodno) &&
         Objects.equals(this.periodtype, period.periodtype) &&
+        Objects.equals(this.processing, period.processing) &&
         Objects.equals(this.startdate, period.startdate) &&
         Objects.equals(this.updated, period.updated) &&
         Objects.equals(this.updatedby, period.updatedby) &&
@@ -432,7 +455,7 @@ public class Period   {
 
   @Override
   public int hashCode() {
-    return Objects.hash(adClientId, adOrgId, cPeriodId, created, createdby, cYearId, enddate, isactive, name, periodno, periodtype, startdate, updated, updatedby, additionalvalues, referencedvalues);
+    return Objects.hash(adClientId, adOrgId, cPeriodId, created, createdby, cYearId, enddate, isactive, name, periodno, periodtype, processing, startdate, updated, updatedby, additionalvalues, referencedvalues);
   }
 
   @Override
@@ -451,6 +474,7 @@ public class Period   {
     sb.append("    name: ").append(toIndentedString(name)).append("\n");
     sb.append("    periodno: ").append(toIndentedString(periodno)).append("\n");
     sb.append("    periodtype: ").append(toIndentedString(periodtype)).append("\n");
+    sb.append("    processing: ").append(toIndentedString(processing)).append("\n");
     sb.append("    startdate: ").append(toIndentedString(startdate)).append("\n");
     sb.append("    updated: ").append(toIndentedString(updated)).append("\n");
     sb.append("    updatedby: ").append(toIndentedString(updatedby)).append("\n");
