@@ -1,0 +1,105 @@
+components:
+  schemas:
+    AcctSchemaElement:
+      type: object
+      properties:
+        ad_client_id:
+          type: integer
+          description: "Compañía o empresa que utiliza ésta instalación"
+        ad_column_id:
+          type: integer
+          description: "Columna en la tabla"
+        ad_org_id:
+          type: integer
+          description: "Entidad organizacional dentro de la compañía"
+        c_acctschema_element_id:
+          type: integer
+          description: " "
+        c_acctschema_id:
+          type: integer
+          description: "Reglas para contabilizar"
+        c_activity_id:
+          type: integer
+          description: "Actividad de Negocio"
+        c_bpartner_id:
+          type: integer
+          description: "Identifica una Entidad Comercial"
+        c_campaign_id:
+          type: integer
+          description: "Campaña de Marketing"
+        c_element_id:
+          type: integer
+          description: "Elemento de Cuenta"
+        c_elementvalue_id:
+          type: integer
+          description: "Valor del Elemento"
+        c_location_id:
+          type: integer
+          description: "Ubicación o Dirección"
+        c_project_id:
+          type: integer
+          description: "Identifica un proyecto único"
+        created:
+          type: string
+          description: "Fecha de creación de este registro"
+        createdby:
+          type: integer
+          description: "Usuario que creó este registro"
+        c_salesregion_id:
+          type: integer
+          description: "Región de cobertura de ventas"
+        elementtype:
+          type: string
+          description: "Tipo de Elemento (cuenta o definido por el usuario)"
+        isactive:
+          type: boolean
+          description: "El registro está activo en el sistema"
+        isbalanced:
+          type: boolean
+          description: " "
+        ismandatory:
+          type: boolean
+          description: "Entrada de datos es requerida en esta columna"
+        m_product_id:
+          type: integer
+          description: "Producto; servicio o Artículo"
+        name:
+          type: string
+          description: "Identificador alfanumérico de la Entidad"
+        org_id:
+          type: integer
+          description: "Entidad Organizacional dentro de la Empresa"
+        seqno:
+          type: integer
+          description: "Método de ordenar registros; el número más bajo viene primero"
+        updated:
+          type: string
+          description: "Determina si el campo esta actualizado"
+        updatedby:
+          type: integer
+          description: "Determina quien actualizó el campo"
+        additionalvalues:
+          type: array
+          items:
+            $ref: './propertiesmap.yaml#/propertiesmap'
+        referencedvalues:
+          type: array
+          items:
+            $ref: './propertiesmap.yaml#/propertiesmap'
+      required:
+         - ad_client_id
+         - ad_org_id
+         - c_acctschema_element_id
+         - c_acctschema_id
+         - c_element_id
+         - created
+         - createdby
+         - elementtype
+         - isactive
+         - isbalanced
+         - ismandatory
+         - name
+         - org_id
+         - seqno
+         - updated
+         - updatedby

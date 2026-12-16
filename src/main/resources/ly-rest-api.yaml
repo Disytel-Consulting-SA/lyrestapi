@@ -338,6 +338,10 @@ paths:
     $ref: ./paths/acctschemas.yaml
   /v1.0/acctschemas/{id}:
     $ref: ./paths/acctschemas_id.yaml
+  /v1.0/acctschemaelements:
+    $ref: ./paths/acctschemaelements.yaml
+  /v1.0/acctschemaelements/{id}:
+    $ref: ./paths/acctschemaelements_id.yaml
   /v1.0/glcategories:
     $ref: ./paths/glcategories.yaml
   /v1.0/glcategories/{id}:

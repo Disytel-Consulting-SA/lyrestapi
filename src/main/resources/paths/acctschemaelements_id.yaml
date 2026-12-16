@@ -1,0 +1,20 @@
+get:
+  summary: Recupera un registro de elemento de esquema contable en particular
+  tags:
+    - "acctschemaelement"
+  parameters:
+    - name: id
+      in: path
+      description: ID del registro
+      required: true
+      schema:
+        type: integer
+  description: Recupera la informacion de un registro de elemento de esquema contable en particular
+  operationId: retrieveAcctSchemaElement
+  responses:
+    "200":
+      description: OK
+      content:
+        application/json:
+          schema:
+            $ref: '../model/acctschemaelement.yaml#/components/schemas/AcctSchemaElement'

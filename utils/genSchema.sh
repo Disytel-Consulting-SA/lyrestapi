@@ -177,6 +177,7 @@ generateSchema JournalLine              GL_JournalLine            journalline.ya
 # Contabilidad - maestros
 generateSchema ElementValue             C_ElementValue            elementvalue.yaml             elementvalues
 generateSchema AcctSchema               C_AcctSchema              acctschema.yaml               acctschemas
+generateSchema AcctSchemaElement        C_AcctSchema_Element      acctschemaelement.yaml        acctschemaelements
 generateSchema GLCategory               GL_Category               glcategory.yaml               glcategories
 generateSchema Period                   C_Period                  period.yaml                   periods
 generateSchema ValidCombination         C_ValidCombination        validcombination.yaml         validcombinations
