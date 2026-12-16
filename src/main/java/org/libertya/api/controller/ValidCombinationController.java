@@ -28,4 +28,19 @@ public class ValidCombinationController extends AbstractController implements Va
     public ResponseEntity<ValidCombination> retrieveValidCombinations(Integer id) {
         return retrieveAction(request, (info) -> repository.retrieve(info, id));
     }
+
+    @Override
+    public ResponseEntity<String> addValidCombination(ValidCombination body) {
+        return insertAction(request, (info) -> repository.insert(info, body));
+    }
+
+    @Override
+    public ResponseEntity<String> deleteValidCombination(Integer id) {
+        return deleteAction(request, (info) -> repository.delete(info, id));
+    }
+
+    @Override
+    public ResponseEntity<String> updateValidCombination(Integer id, ValidCombination body) {
+        return updateAction(request, (info) -> repository.update(info, id, body));
+    }
 }

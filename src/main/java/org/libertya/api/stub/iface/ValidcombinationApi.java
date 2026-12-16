@@ -57,6 +57,61 @@ public interface ValidcombinationApi {
         return getRequest().map(r -> r.getHeader("Accept"));
     }
 
+    @Operation(summary = "Nueva combinacion contable", description = "Agrega una nueva combinacion contable", security = {
+        @SecurityRequirement(name = "jwtAuth")    }, tags={ "validcombination" })
+    @ApiResponses(value = { 
+        @ApiResponse(responseCode = "200", description = "OK. ID de combinacion contable creada es retornada", content = @Content(mediaType = "text/plain", schema = @Schema(implementation = String.class))),
+        
+        @ApiResponse(responseCode = "409", description = "Imposible insertar", content = @Content(mediaType = "text/plain", schema = @Schema(implementation = String.class))) })
+    @RequestMapping(value = "/v1.0/validcombinations",
+        produces = { "text/plain" }, 
+        consumes = { "application/json" }, 
+        method = RequestMethod.POST)
+    default ResponseEntity<String> addValidCombination(@Parameter(in = ParameterIn.DEFAULT, description = "", required=true, schema=@Schema()) @Valid @RequestBody ValidCombination body) {
+        if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
+            if (getAcceptHeader().get().contains("application/json")) {
+                try {
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("\"\"", String.class), HttpStatus.NOT_IMPLEMENTED);
+                } catch (IOException e) {
+                    log.error("Couldn't serialize response for content type application/json", e);
+                    return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+                }
+            }
+        } else {
+            log.warn("ObjectMapper or HttpServletRequest not configured in default ValidcombinationApi interface so no example is generated");
+        }
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+    }
+
+
+    @Operation(summary = "Elimina una combinacion contable", description = "Elimina una combinacion contable existente", security = {
+        @SecurityRequirement(name = "jwtAuth")    }, tags={ "validcombination" })
+    @ApiResponses(value = { 
+        @ApiResponse(responseCode = "409", description = "Imposible eliminar", content = @Content(mediaType = "text/plain", schema = @Schema(implementation = String.class))),
+        
+        @ApiResponse(responseCode = "404", description = "No encontrado", content = @Content(mediaType = "text/plain", schema = @Schema(implementation = String.class))),
+        
+        @ApiResponse(responseCode = "204", description = "OK", content = @Content(mediaType = "text/plain", schema = @Schema(implementation = String.class))) })
+    @RequestMapping(value = "/v1.0/validcombinations/{id}",
+        produces = { "text/plain" }, 
+        method = RequestMethod.DELETE)
+    default ResponseEntity<String> deleteValidCombination(@Parameter(in = ParameterIn.PATH, description = "ID de combinacion contable", required=true, schema=@Schema()) @PathVariable("id") Integer id) {
+        if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
+            if (getAcceptHeader().get().contains("application/json")) {
+                try {
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("\"\"", String.class), HttpStatus.NOT_IMPLEMENTED);
+                } catch (IOException e) {
+                    log.error("Couldn't serialize response for content type application/json", e);
+                    return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+                }
+            }
+        } else {
+            log.warn("ObjectMapper or HttpServletRequest not configured in default ValidcombinationApi interface so no example is generated");
+        }
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+    }
+
+
     @Operation(summary = "Retorna la lista de combinaciones contables", description = "Retorna la lista de combinaciones contables. Recurso de solo lectura: el mantenimiento se hace desde Libertya. Una combinacion es cuenta mas dimensiones analiticas (organizacion, producto, entidad comercial, proyecto, campania). Solo hace falta consultarlas para imputar con dimensiones: para un asiento sin dimensiones alcanza con enviar c_elementvalue_id en la linea y el modelo resuelve la combinacion solo. Las combinaciones se crean por demanda, con lo cual una cuenta a la que nunca se imputo puede no tener ninguna. ", security = {
         @SecurityRequirement(name = "jwtAuth")    }, tags={ "validcombination" })
     @ApiResponses(value = { 
@@ -93,6 +148,35 @@ public interface ValidcombinationApi {
             if (getAcceptHeader().get().contains("application/json")) {
                 try {
                     return new ResponseEntity<>(getObjectMapper().get().readValue("{\n  \"m_product_id\" : 1,\n  \"updatedby\" : 6,\n  \"c_activity_id\" : 2,\n  \"c_campaign_id\" : 9,\n  \"ad_org_id\" : 1,\n  \"isactive\" : true,\n  \"referencedvalues\" : [ null, null ],\n  \"description\" : \"description\",\n  \"c_locfrom_id\" : 3,\n  \"c_validcombination_id\" : 1,\n  \"createdby\" : 7,\n  \"alias\" : \"alias\",\n  \"isfullyqualified\" : true,\n  \"ad_client_id\" : 6,\n  \"user2_id\" : 1,\n  \"c_locto_id\" : 2,\n  \"combination\" : \"combination\",\n  \"c_salesregion_id\" : 1,\n  \"ad_orgtrx_id\" : 5,\n  \"created\" : \"created\",\n  \"c_acctschema_id\" : 5,\n  \"account_id\" : 0,\n  \"additionalvalues\" : [ {\n    \"value\" : \"value\",\n    \"key\" : \"key\"\n  }, {\n    \"value\" : \"value\",\n    \"key\" : \"key\"\n  } ],\n  \"c_project_id\" : 4,\n  \"user1_id\" : 7,\n  \"updated\" : \"updated\",\n  \"c_bpartner_id\" : 7\n}", ValidCombination.class), HttpStatus.NOT_IMPLEMENTED);
+                } catch (IOException e) {
+                    log.error("Couldn't serialize response for content type application/json", e);
+                    return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+                }
+            }
+        } else {
+            log.warn("ObjectMapper or HttpServletRequest not configured in default ValidcombinationApi interface so no example is generated");
+        }
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+    }
+
+
+    @Operation(summary = "Actualiza por completo una combinacion contable existente", description = "", security = {
+        @SecurityRequirement(name = "jwtAuth")    }, tags={ "validcombination" })
+    @ApiResponses(value = { 
+        @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "text/plain", schema = @Schema(implementation = String.class))),
+        
+        @ApiResponse(responseCode = "409", description = "Imposible actualizar", content = @Content(mediaType = "text/plain", schema = @Schema(implementation = String.class))),
+        
+        @ApiResponse(responseCode = "404", description = "No encontrado", content = @Content(mediaType = "text/plain", schema = @Schema(implementation = String.class))) })
+    @RequestMapping(value = "/v1.0/validcombinations/{id}",
+        produces = { "text/plain" }, 
+        consumes = { "application/json" }, 
+        method = RequestMethod.PUT)
+    default ResponseEntity<String> updateValidCombination(@Parameter(in = ParameterIn.PATH, description = "ID de la combinacion contable a actualizar", required=true, schema=@Schema()) @PathVariable("id") Integer id, @Parameter(in = ParameterIn.DEFAULT, description = "", required=true, schema=@Schema()) @Valid @RequestBody ValidCombination body) {
+        if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
+            if (getAcceptHeader().get().contains("application/json")) {
+                try {
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("\"\"", String.class), HttpStatus.NOT_IMPLEMENTED);
                 } catch (IOException e) {
                     log.error("Couldn't serialize response for content type application/json", e);
                     return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);

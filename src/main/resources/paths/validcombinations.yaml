@@ -41,3 +41,29 @@ get:
             type: array
             items:
               $ref: '../model/validcombination.yaml#/components/schemas/ValidCombination'
+post:
+  summary: Nueva combinacion contable
+  tags:
+    - "validcombination"
+  description: Agrega una nueva combinacion contable
+  operationId: addValidCombination
+  responses:
+    "200":
+      description: OK. ID de combinacion contable creada es retornada
+      content:
+        text/plain:
+          schema:
+            type: string
+    "409":
+      description: Imposible insertar
+      content:
+        text/plain:
+          schema:
+            type: string
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          $ref: '../model/validcombination.yaml#/components/schemas/ValidCombination'

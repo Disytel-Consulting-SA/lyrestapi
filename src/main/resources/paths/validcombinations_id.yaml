@@ -18,3 +18,73 @@ get:
         application/json:
           schema:
             $ref: '../model/validcombination.yaml#/components/schemas/ValidCombination'
+delete:
+  summary: Elimina una combinacion contable
+  tags:
+    - "validcombination"
+  parameters:
+    - name: id
+      in: path
+      description: ID de combinacion contable
+      required: true
+      schema:
+        type: integer
+  description: Elimina una combinacion contable existente
+  operationId: deleteValidCombination
+  responses:
+    "409":
+      description: Imposible eliminar
+      content:
+        text/plain:
+          schema:
+            type: string
+    "404":
+      description: No encontrado
+      content:
+        text/plain:
+          schema:
+            type: string
+    "204":
+      description: OK
+      content:
+        text/plain:
+          schema:
+            type: string
+put:
+  summary: Actualiza por completo una combinacion contable existente
+  tags:
+    - "validcombination"
+  operationId: updateValidCombination
+  parameters:
+    - name: id
+      in: path
+      description: ID de la combinacion contable a actualizar
+      required: true
+      schema:
+        type: integer
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          $ref: '../model/validcombination.yaml#/components/schemas/ValidCombination'
+  responses:
+    "200":
+      description: OK
+      content:
+        text/plain:
+          schema:
+            type: string
+    "409":
+      description: Imposible actualizar
+      content:
+        text/plain:
+          schema:
+            type: string
+    "404":
+      description: No encontrado
+      content:
+        text/plain:
+          schema:
+            type: string
