@@ -1,0 +1,80 @@
+post:
+  summary: Alta contextual con campos binarios
+  tags: [windowbinary]
+  operationId: insertWindowBinary
+  parameters:
+    - name: tabId
+      in: path
+      required: true
+      schema:
+        type: integer
+  requestBody:
+    required: true
+    content:
+      multipart/form-data:
+        schema:
+          type: object
+          required: [changes]
+          properties:
+            changes:
+              type: string
+              description: JSON con ancestors, identity (PUT), values, columns (IDs de columnas por archivo) y clear (IDs a limpiar).
+            files:
+              type: array
+              items:
+                type: string
+                format: binary
+  responses:
+    '201':
+      description: Registro persistido mediante CORE
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+    '403':
+      description: Operación no autorizada
+    '404':
+      description: Registro o pestaña no disponible
+    '409':
+      description: Error de validación o persistencia
+put:
+  summary: Modificación contextual con campos binarios
+  tags: [windowbinary]
+  operationId: updateWindowBinary
+  parameters:
+    - name: tabId
+      in: path
+      required: true
+      schema:
+        type: integer
+  requestBody:
+    required: true
+    content:
+      multipart/form-data:
+        schema:
+          type: object
+          required: [changes]
+          properties:
+            changes:
+              type: string
+              description: JSON con ancestors, identity (PUT), values, columns (IDs de columnas por archivo) y clear (IDs a limpiar).
+            files:
+              type: array
+              items:
+                type: string
+                format: binary
+  responses:
+    '200':
+      description: Registro persistido mediante CORE
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+    '403':
+      description: Operación no autorizada
+    '404':
+      description: Registro o pestaña no disponible
+    '409':
+      description: Error de validación o persistencia

@@ -581,3 +581,5 @@ paths:
     $ref: ./paths/binaryfields.yaml
   /v1.0/binaryfields/{tableId}/{recordId}/{columnId}/content:
     $ref: ./paths/binaryfields_content.yaml
+  /v1.0/windowbinary/{tabId}/record:
+    $ref: ./paths/windowbinary_record.yaml
