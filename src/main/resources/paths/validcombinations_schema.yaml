@@ -1,0 +1,60 @@
+get:
+  summary: Recupera los metadatos del selector de combinaciones contables
+  description: >
+    Resuelve el esquema contable según el contexto, las dimensiones activas ordenadas
+    de CORE y su metadata de ventana. La combinación actual se recupera por ID sin
+    exigir que esté completamente calificada. El filtro de búsqueda corresponde a
+    combinaciones activas y completamente calificadas del esquema y compañía.
+  tags:
+    - accountdialog
+  operationId: retrieveAccountDialogSchema
+  parameters:
+    - in: query
+      name: schemaId
+      description: Esquema contable explícito del contexto de la ventana
+      schema:
+        type: integer
+    - in: query
+      name: combinationId
+      description: Identificador de la combinación asignada al campo
+      schema:
+        type: integer
+    - in: query
+      name: language
+      schema:
+        type: string
+        default: es_AR
+  responses:
+    "200":
+      description: Metadatos del selector
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              schema_id:
+                type: integer
+              name:
+                type: string
+              dimensions:
+                type: array
+                items:
+                  $ref: '../model/windowschema.yaml#/components/schemas/WindowSchemaField'
+              text_fields:
+                type: array
+                items:
+                  $ref: '../model/windowschema.yaml#/components/schemas/WindowSchemaField'
+              context_values:
+                type: object
+                additionalProperties:
+                  type: string
+              search_filter:
+                type: string
+              current_record:
+                nullable: true
+                allOf:
+                  - $ref: '../model/validcombination.yaml#/components/schemas/ValidCombination'
+    "403":
+      description: Sin autorización de acceso al esquema o la ventana
+    "409":
+      description: No se pudo resolver el esquema o su metadata
