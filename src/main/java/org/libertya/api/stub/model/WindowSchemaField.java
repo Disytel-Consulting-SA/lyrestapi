@@ -62,6 +62,9 @@ public class WindowSchemaField   {
   @JsonProperty("isencrypted")
   private Boolean isencrypted = null;
 
+  @JsonProperty("isvirtual")
+  private Boolean isvirtual = null;
+
   @JsonProperty("iskey")
   private Boolean iskey = null;
 
@@ -365,6 +368,24 @@ public class WindowSchemaField   {
     this.isencrypted = isencrypted;
   }
 
+  public WindowSchemaField isvirtual(Boolean isvirtual) {
+    this.isvirtual = isvirtual;
+    return this;
+  }
+
+  /**
+   * Indica si la columna es virtual y no admite persistencia directa
+   * @return isvirtual
+   **/
+  @Schema(description = "Indica si la columna es virtual y no admite persistencia directa")
+  public Boolean isIsvirtual() {
+    return isvirtual;
+  }
+
+  public void setIsvirtual(Boolean isvirtual) {
+    this.isvirtual = isvirtual;
+  }
+
   public WindowSchemaField iskey(Boolean iskey) {
     this.iskey = iskey;
     return this;
@@ -505,6 +526,7 @@ public class WindowSchemaField   {
         Objects.equals(this.adReferenceValueId, windowSchemaField.adReferenceValueId) &&
         Objects.equals(this.ismandatory, windowSchemaField.ismandatory) &&
         Objects.equals(this.isencrypted, windowSchemaField.isencrypted) &&
+        Objects.equals(this.isvirtual, windowSchemaField.isvirtual) &&
         Objects.equals(this.iskey, windowSchemaField.iskey) &&
         Objects.equals(this.isparent, windowSchemaField.isparent) &&
         Objects.equals(this.isselectioncolumn, windowSchemaField.isselectioncolumn) &&
@@ -515,7 +537,7 @@ public class WindowSchemaField   {
 
   @Override
   public int hashCode() {
-    return Objects.hash(adFieldId, name, description, seqno, isdisplayed, isdisplayedingrid, isreadonly, issameline, fieldgroup, adColumnId, columnname, adReferenceId, adReferenceValueId, ismandatory, isencrypted, iskey, isparent, isselectioncolumn, hasCallout, defaultvalue, reference);
+    return Objects.hash(adFieldId, name, description, seqno, isdisplayed, isdisplayedingrid, isreadonly, issameline, fieldgroup, adColumnId, columnname, adReferenceId, adReferenceValueId, ismandatory, isencrypted, isvirtual, iskey, isparent, isselectioncolumn, hasCallout, defaultvalue, reference);
   }
 
   @Override
@@ -538,6 +560,7 @@ public class WindowSchemaField   {
     sb.append("    adReferenceValueId: ").append(toIndentedString(adReferenceValueId)).append("\n");
     sb.append("    ismandatory: ").append(toIndentedString(ismandatory)).append("\n");
     sb.append("    isencrypted: ").append(toIndentedString(isencrypted)).append("\n");
+    sb.append("    isvirtual: ").append(toIndentedString(isvirtual)).append("\n");
     sb.append("    iskey: ").append(toIndentedString(iskey)).append("\n");
     sb.append("    isparent: ").append(toIndentedString(isparent)).append("\n");
     sb.append("    isselectioncolumn: ").append(toIndentedString(isselectioncolumn)).append("\n");
