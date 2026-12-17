@@ -114,6 +114,9 @@ components:
         isencrypted:
           type: boolean
           description: Indica si la columna contiene información sensible que no debe exponerse mediante la interfaz REST
+        isvirtual:
+          type: boolean
+          description: Indica si la columna es virtual y no admite persistencia directa
         iskey:
           type: boolean
         isparent:

@@ -250,6 +250,7 @@ public class WindowSchemaRepository {
 
         sql.append("   c.ad_column_id, ");
         sql.append("   c.columnname, ");
+        sql.append("   c.columnsql, ");
         sql.append("   c.ad_reference_id, ");
         sql.append("   c.ad_reference_value_id, ");
         sql.append("   c.ismandatory, ");
@@ -465,6 +466,7 @@ public class WindowSchemaRepository {
                         .adReferenceValueId(rs.getInt("ad_reference_value_id"))
                         .ismandatory("Y".equals(rs.getString("ismandatory")))
                         .isencrypted(confidential)
+                        .isvirtual(rs.getString("columnsql") != null && !rs.getString("columnsql").isEmpty())
                         .iskey("Y".equals(rs.getString("iskey")))
                         .isparent("Y".equals(rs.getString("isparent")))
                         .isselectioncolumn("Y".equals(rs.getString("isselectioncolumn")))
