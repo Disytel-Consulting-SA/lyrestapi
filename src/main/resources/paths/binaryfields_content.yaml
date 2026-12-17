@@ -1,0 +1,34 @@
+get:
+  summary: Descarga el contenido binario
+  tags: [binaryfields]
+  operationId: downloadBinaryField
+  parameters:
+    - name: tableId
+      in: path
+      required: true
+      schema:
+        type: integer
+    - name: recordId
+      in: path
+      required: true
+      schema:
+        type: integer
+    - name: columnId
+      in: path
+      required: true
+      schema:
+        type: integer
+  responses:
+    '200':
+      description: Contenido binario
+      content:
+        application/octet-stream:
+          schema:
+            type: string
+            format: binary
+    '403':
+      description: Acceso no autorizado
+    '404':
+      description: Registro, columna o contenido no disponible
+    '409':
+      description: Identidad o tipo no soportado

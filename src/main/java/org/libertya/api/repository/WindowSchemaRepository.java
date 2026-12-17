@@ -1130,7 +1130,8 @@ public class WindowSchemaRepository {
             if (tab.getFields() == null) continue;
 
             for (WindowSchemaField field : tab.getFields()) {
-                String type = ReferenceMetadataResolver.resolveVisualType(field.getAdReferenceId());
+                String type = Integer.valueOf(org.openXpertya.util.DisplayType.Binary).equals(field.getAdReferenceId())
+                        ? "binary" : ReferenceMetadataResolver.resolveVisualType(field.getAdReferenceId());
                 if (type != null) {
                     field.reference(new WindowSchemaReference().type(type));
                 }

@@ -1,0 +1,39 @@
+get:
+  summary: Consulta presencia y tamaño del campo binario
+  tags: [binaryfields]
+  operationId: describeBinaryField
+  parameters:
+    - name: tableId
+      in: path
+      required: true
+      schema:
+        type: integer
+    - name: recordId
+      in: path
+      required: true
+      schema:
+        type: integer
+    - name: columnId
+      in: path
+      required: true
+      schema:
+        type: integer
+  responses:
+    '200':
+      description: Metadatos del contenido
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              present:
+                type: boolean
+              size:
+                type: integer
+                nullable: true
+    '403':
+      description: Acceso no autorizado
+    '404':
+      description: Registro, columna o contenido no disponible
+    '409':
+      description: Identidad o tipo no soportado

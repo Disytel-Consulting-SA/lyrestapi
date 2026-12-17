@@ -577,3 +577,7 @@ paths:
     $ref: ./paths/attachments_entry.yaml
   /v1.0/attachments/{tableId}/{recordId}/changes:
     $ref: ./paths/attachments_changes.yaml
+  /v1.0/binaryfields/{tableId}/{recordId}/{columnId}:
+    $ref: ./paths/binaryfields.yaml
+  /v1.0/binaryfields/{tableId}/{recordId}/{columnId}/content:
+    $ref: ./paths/binaryfields_content.yaml
