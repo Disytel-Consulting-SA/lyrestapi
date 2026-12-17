@@ -183,7 +183,7 @@ public class AttachmentRepository {
             if (files.size() != modes.size()) throw new ModelException("Falta indicar el almacenamiento de cada archivo");
             if (change.delete_all) {
                 if (!files.isEmpty() || !remove.isEmpty()) throw new ModelException("La eliminación completa es una operación independiente");
-                if (attachment != null && !attachment.delete(true)) throw new ModelException("No se pudo eliminar el adjunto");
+                if (attachment != null) deleteAttachment(attachment);
             } else {
                 if (attachment == null) {
                     attachment = new MAttachment(info.getCtx(), tableId, recordId, tx);
@@ -214,7 +214,7 @@ public class AttachmentRepository {
                 }
                 // CORE elimina el contenedor al confirmar la última entrada.
                 if (entries.length == removals.size() && files.isEmpty()) {
-                    if (currentId != 0 && !attachment.delete(true)) throw new ModelException("No se pudo eliminar el adjunto");
+                    if (currentId != 0) deleteAttachment(attachment);
                 } else {
                     List<Integer> ordered = new ArrayList<>(removals);
                     ordered.sort(Collections.reverseOrder());
@@ -235,6 +235,17 @@ public class AttachmentRepository {
             try { if (!committed) trx.rollback(); } finally { trx.close(false); }
         }
         return list(info, tableId, recordId);
+    }
+
+    private void deleteAttachment(MAttachment attachment) throws ModelException {
+        // beforeDelete de CORE recorre m_items directamente. Inicializar las
+        // entradas, incluyendo sus UID remotos, igual que los clientes Swing/ZK.
+        attachment.getEntries();
+        if (!attachment.delete(true)) {
+            String detail = org.openXpertya.util.CLogger.retrieveErrorAsString();
+            throw new ModelException("No se pudo eliminar el adjunto"
+                    + (detail == null || detail.trim().isEmpty() ? "" : ": " + detail));
+        }
     }
 
     public BinaryContent read(UserInfo info, int attachmentId, int index, String expectedVersion)
