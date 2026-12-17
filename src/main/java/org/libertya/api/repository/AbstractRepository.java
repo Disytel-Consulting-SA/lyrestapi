@@ -876,6 +876,10 @@ public abstract class AbstractRepository {
      * @return un optional con el registro, vacio si no existe
      */
     protected Optional<Map<String, Object>> loadRecordFromPO(UserInfo info, String tableName, String keyColumn, int id, String trxName, String filterFields) throws ModelException, AuthException {
+        return loadRecordFromPO(info, tableName, keyColumn, id, trxName, filterFields, false);
+    }
+
+    protected Optional<Map<String, Object>> loadRecordFromPO(UserInfo info, String tableName, String keyColumn, int id, String trxName, String filterFields, boolean includeBinarySizes) throws ModelException, AuthException {
         M_Table table = M_Table.get(getCtx(info), tableName);
         // getPO(int) interpreta ID=0 como registro nuevo, aunque puede ser un registro valido de sistema (ver getPO),
         // y PO.load(int) asume que la clave es NOMBRETABLA_ID, lo cual no se cumple en las vistas (RV_BPartner usa
@@ -885,11 +889,15 @@ public abstract class AbstractRepository {
         if (aPO == null || (aPO.getID() == 0 && id != 0))
             return Optional.empty();
 
-        return Optional.of(toGenericRecord(info, table, aPO, filterFields));
+        return Optional.of(toGenericRecord(info, table, aPO, filterFields, includeBinarySizes));
     }
 
     /** Recupera un registro mediante una identidad explicita simple o compuesta. */
     protected Optional<Map<String, Object>> loadRecordFromPO(UserInfo info, String tableName, String[] keyColumns, Object[] id, String trxName, String filterFields) throws ModelException, AuthException {
+        return loadRecordFromPO(info, tableName, keyColumns, id, trxName, filterFields, false);
+    }
+
+    protected Optional<Map<String, Object>> loadRecordFromPO(UserInfo info, String tableName, String[] keyColumns, Object[] id, String trxName, String filterFields, boolean includeBinarySizes) throws ModelException, AuthException {
         PO aPO = getPO(info, tableName, keyColumns, id, trxName);
         if (aPO == null)
             return Optional.empty();
@@ -899,7 +907,7 @@ public abstract class AbstractRepository {
         for (M_Column column : table.getColumns(false))
             if (sensitive.contains(column.getAD_Column_ID()))
                 sensitiveNames.add(column.getColumnName().toLowerCase(Locale.ROOT));
-        Map<String, Object> record = toGenericRecord(info, table, aPO, filterFields);
+        Map<String, Object> record = toGenericRecord(info, table, aPO, filterFields, includeBinarySizes);
         // La identidad prevalece sobre la proyeccion, pero no sobre la confidencialidad.
         for (Map.Entry<String, Object> key : getRecordIdentity(aPO, keyColumns).entrySet())
             if (!sensitiveNames.contains(key.getKey().toLowerCase(Locale.ROOT)))
@@ -908,7 +916,7 @@ public abstract class AbstractRepository {
     }
 
     /** Transforma un PO recuperado en un registro generico, independientemente de su clave. */
-    private Map<String, Object> toGenericRecord(UserInfo info, M_Table table, PO aPO, String filterFields) throws ModelException, AuthException {
+    private Map<String, Object> toGenericRecord(UserInfo info, M_Table table, PO aPO, String filterFields, boolean includeBinarySizes) throws ModelException, AuthException {
         Set<String> includeFields = getFilterFields(filterFields);
         Set<Integer> sensitive = sensitiveColumns(table);
         Map<String, Object> record = new LinkedHashMap<>();
@@ -916,11 +924,20 @@ public abstract class AbstractRepository {
         boolean includeReferencedValues = useReferencedValues(info) &&
                 (includeFields == null || includeFields.contains(REFERENCED_VALUES_PROPERTY));
         for (M_Column column : table.getColumns(false)) {
-            if (shouldSkipColumn(column))
-                continue;
             String columnName = column.getColumnName();
             if (includeFields != null && !includeFields.contains(schemaUtils.normalize(columnName)))
                 continue;
+            if (shouldSkipColumn(column)) {
+                if (includeBinarySizes && column.getAD_Reference_ID() == DisplayType.Binary
+                        && column.isActive() && !column.isVirtualColumn()
+                        && !"AD_Attachment".equalsIgnoreCase(table.getTableName())
+                        && !sensitive.contains(column.getAD_Column_ID())) {
+                    Object binary = aPO.get_Value(columnName);
+                    if (binary instanceof byte[])
+                        record.put(getColumnIdentity(column), ((byte[]) binary).length);
+                }
+                continue;
+            }
             Object value = aPO.get_Value(columnName);
             if (sensitive.contains(column.getAD_Column_ID()))
                 value = confidentialMarker(value);

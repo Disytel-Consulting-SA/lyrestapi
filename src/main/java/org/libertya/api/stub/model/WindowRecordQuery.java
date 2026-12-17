@@ -39,6 +39,9 @@ public class WindowRecordQuery   {
   @JsonProperty("page")
   private Integer page = null;
 
+  @JsonProperty("include_binary_sizes")
+  private Boolean includeBinarySizes = false;
+
   @JsonProperty("include_total")
   private Boolean includeTotal = false;
 
@@ -164,6 +167,20 @@ public class WindowRecordQuery   {
     this.page = page;
   }
 
+  public WindowRecordQuery includeBinarySizes(Boolean includeBinarySizes) {
+    this.includeBinarySizes = includeBinarySizes;
+    return this;
+  }
+
+  @Schema(description = "Incluye tamaños en bytes de columnas binarias no confidenciales, sin transferir contenido.")
+  public Boolean isIncludeBinarySizes() {
+    return includeBinarySizes;
+  }
+
+  public void setIncludeBinarySizes(Boolean includeBinarySizes) {
+    this.includeBinarySizes = includeBinarySizes;
+  }
+
   public WindowRecordQuery includeTotal(Boolean includeTotal) {
     this.includeTotal = includeTotal;
     return this;
@@ -199,12 +216,13 @@ public class WindowRecordQuery   {
         Objects.equals(this.sort, windowRecordQuery.sort) &&
         Objects.equals(this.limit, windowRecordQuery.limit) &&
         Objects.equals(this.page, windowRecordQuery.page) &&
-        Objects.equals(this.includeTotal, windowRecordQuery.includeTotal);
+        Objects.equals(this.includeTotal, windowRecordQuery.includeTotal) &&
+        Objects.equals(this.includeBinarySizes, windowRecordQuery.includeBinarySizes);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(parentValues, filter, fields, sort, limit, page, includeTotal);
+    return Objects.hash(parentValues, filter, fields, sort, limit, page, includeTotal, includeBinarySizes);
   }
 
   @Override
@@ -219,6 +237,7 @@ public class WindowRecordQuery   {
     sb.append("    limit: ").append(toIndentedString(limit)).append("\n");
     sb.append("    page: ").append(toIndentedString(page)).append("\n");
     sb.append("    includeTotal: ").append(toIndentedString(includeTotal)).append("\n");
+    sb.append("    includeBinarySizes: ").append(toIndentedString(includeBinarySizes)).append("\n");
     sb.append("}");
     return sb.toString();
   }

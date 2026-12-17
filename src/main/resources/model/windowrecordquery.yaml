@@ -49,3 +49,11 @@ components:
             Indica si debe calcularse el total de registros que cumplen
             las condiciones de la consulta.
           default: false
+
+        include_binary_sizes:
+          type: boolean
+          default: false
+          description: >
+            Incluye el tamaño en bytes como valor numérico de las columnas
+            binarias solicitadas, sin transferir su contenido. Se omiten
+            los valores nulos, confidenciales y binarios de AD_Attachment.

@@ -980,12 +980,13 @@ public class WindowRecordRepository extends AbstractRepository {
         if (fields != null && table.hasLegacyNumericKey())
             fields = fields + "," + table.getKeyColumn();
 
+        boolean includeBinarySizes = query != null && Boolean.TRUE.equals(query.isIncludeBinarySizes());
         for (Object[] id : ids) {
             if (table.hasLegacyNumericKey()) {
-                loadRecordFromPO(info, table.getTableName(), table.getKeyColumn(), ((Number) id[0]).intValue(), null, fields)
+                loadRecordFromPO(info, table.getTableName(), table.getKeyColumn(), ((Number) id[0]).intValue(), null, fields, includeBinarySizes)
                         .ifPresent(values -> records.add(toGenericRecord(values)));
             } else {
-                loadRecordFromPO(info, table.getTableName(), keys, id, null, fields)
+                loadRecordFromPO(info, table.getTableName(), keys, id, null, fields, includeBinarySizes)
                         .ifPresent(values -> records.add(toGenericRecord(values)));
             }
         }
