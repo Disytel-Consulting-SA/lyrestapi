@@ -19,7 +19,7 @@ public class BinaryFieldRepository {
     private final GenericRepository generic;
     private final SchemaUtils schemaUtils;
 
-    private byte[] value(UserInfo info, int tableId, int recordId, int columnId)
+    private BinaryContent value(UserInfo info, int tableId, int recordId, int columnId)
             throws AuthException, ModelException, NotFoundException {
         if (info == null || !info.hasRole()) throw new AuthException("Se requiere un rol");
         if (tableId <= 0 || recordId <= 0 || columnId <= 0) throw new ModelException("Identidad inválida");
@@ -45,22 +45,41 @@ public class BinaryFieldRepository {
         Object raw = owner.get_Value(column.getColumnName());
         if (raw == null) return null;
         if (!(raw instanceof byte[])) throw new ModelException("Tipo de contenido binario no soportado");
-        return (byte[])raw;
+        byte[] data = (byte[])raw;
+        String name = table.getTableName() + "-" + recordId + "-" + column.getColumnName();
+        return new BinaryContent(name + extension(data), data);
+    }
+
+    /** Solo firmas reconocibles; no inferir formatos específicos por tabla. */
+    private String extension(byte[] data) {
+        if (startsWith(data, 0x25, 0x50, 0x44, 0x46, 0x2d)) return ".pdf";
+        if (startsWith(data, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return ".png";
+        if (startsWith(data, 0xff, 0xd8, 0xff)) return ".jpg";
+        if (startsWith(data, 0x47, 0x49, 0x46, 0x38, 0x37, 0x61)
+                || startsWith(data, 0x47, 0x49, 0x46, 0x38, 0x39, 0x61)) return ".gif";
+        return ".bin";
+    }
+
+    private boolean startsWith(byte[] data, int... signature) {
+        if (data.length < signature.length) return false;
+        for (int i = 0; i < signature.length; i++)
+            if ((data[i] & 0xff) != signature[i]) return false;
+        return true;
     }
 
     public Map<String, Object> describe(UserInfo info, int tableId, int recordId, int columnId)
             throws AuthException, ModelException, NotFoundException {
-        byte[] data = value(info, tableId, recordId, columnId);
+        BinaryContent content = value(info, tableId, recordId, columnId);
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("present", data != null);
-        result.put("size", data == null ? null : data.length);
+        result.put("present", content != null);
+        result.put("size", content == null ? null : content.data.length);
         return result;
     }
 
     public BinaryContent read(UserInfo info, int tableId, int recordId, int columnId)
             throws AuthException, ModelException, NotFoundException {
         byte[] data = value(info, tableId, recordId, columnId);
-        if (data == null) throw new NotFoundException("Campo binario vacío");
-        return new BinaryContent("archivo-" + recordId + "-" + columnId, data);
+        if (content == null) throw new NotFoundException("Campo binario vacío");
+        return content;
     }
 }
