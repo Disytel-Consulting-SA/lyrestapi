@@ -38,9 +38,13 @@ public class DynamicLookupResolver {
     private static final int REFERENCE_SEARCH = 30;
 
     public List<ColumnLookupValue> retrieve(UserInfo info, DynamicLookupInfo column, int limit, int page, String search, String value, Map<String, String> contextValues) {
-        if (column.referenceId == REFERENCE_TABLE) return retrieveTable(info, column, limit, page, search, value, contextValues);
-        if (column.referenceId == REFERENCE_TABLE_DIRECT) return retrieveTableDirect(info, column, limit, page, search, value, contextValues);
-        if (column.referenceId == REFERENCE_SEARCH) return column.referenceValueId != null && column.referenceValueId > 0 ? retrieveTable(info, column, limit, page, search, value, contextValues) : retrieveTableDirect(info, column, limit, page, search, value, contextValues);
+        return retrieve(info, column, limit, page, search, value, contextValues, false);
+    }
+
+    public List<ColumnLookupValue> retrieve(UserInfo info, DynamicLookupInfo column, int limit, int page, String search, String value, Map<String, String> contextValues, boolean selectableOnly) {
+        if (column.referenceId == REFERENCE_TABLE) return retrieveTable(info, column, limit, page, search, value, contextValues, selectableOnly);
+        if (column.referenceId == REFERENCE_TABLE_DIRECT) return retrieveTableDirect(info, column, limit, page, search, value, contextValues, selectableOnly);
+        if (column.referenceId == REFERENCE_SEARCH) return column.referenceValueId != null && column.referenceValueId > 0 ? retrieveTable(info, column, limit, page, search, value, contextValues, selectableOnly) : retrieveTableDirect(info, column, limit, page, search, value, contextValues, selectableOnly);
         return new ArrayList<>();
     }
 
@@ -49,7 +53,7 @@ public class DynamicLookupResolver {
      * TABLE
      * =========================================================
      */
-    private List<ColumnLookupValue> retrieveTable(UserInfo info, DynamicLookupInfo column, int limit, int page, String search, String value, Map<String, String> contextValues) {
+    private List<ColumnLookupValue> retrieveTable(UserInfo info, DynamicLookupInfo column, int limit, int page, String search, String value, Map<String, String> contextValues, boolean selectableOnly) {
         if (column.referenceValueId == null || column.referenceValueId <= 0) return new ArrayList<>();
 
         TableReferenceInfo referenceInfo = loadTableReferenceInfo(column.referenceValueId);
@@ -71,7 +75,7 @@ public class DynamicLookupResolver {
         boolean hasValue = value != null && !value.trim().isEmpty();
         String validationCode = resolveValidationCode(info, column, contextValues);
         String referenceWhereClause = resolveReferenceClause(info, referenceInfo.whereClause, contextValues);
-        if (!hasValue && (isUnresolved(column.validationCode, validationCode)
+        if ((!hasValue || selectableOnly) && (isUnresolved(column.validationCode, validationCode)
                 || isUnresolved(referenceInfo.whereClause, referenceWhereClause))) return new ArrayList<>();
 
         /*
@@ -127,7 +131,7 @@ public class DynamicLookupResolver {
          * seleccionables pero no impide resolver el display de un
          * valor ya almacenado.
          */
-        if (!hasValue && referenceWhereClause != null) {
+        if ((!hasValue || selectableOnly) && referenceWhereClause != null) {
             sql.append(hasWhere ? " AND " : " WHERE ");
             sql.append("(").append(referenceWhereClause).append(") ");
             hasWhere = true;
@@ -140,7 +144,7 @@ public class DynamicLookupResolver {
          * valores seleccionables, pero no debe impedir resolver el
          * display de un valor ya almacenado.
          */
-        if (!hasValue && validationCode != null) {
+        if ((!hasValue || selectableOnly) && validationCode != null) {
             sql.append(hasWhere ? " AND " : " WHERE ");
             sql.append("(").append(validationCode).append(") ");
             hasWhere = true;
@@ -160,7 +164,7 @@ public class DynamicLookupResolver {
          * AD_Ref_Table.OrderByClause define el orden natural de la
          * referencia. Para resolución puntual el orden es irrelevante.
          */
-        if (!hasValue && referenceInfo.orderByClause != null && !referenceInfo.orderByClause.trim().isEmpty()) {
+        if ((!hasValue || selectableOnly) && referenceInfo.orderByClause != null && !referenceInfo.orderByClause.trim().isEmpty()) {
             sql.append(" ORDER BY ").append(referenceInfo.orderByClause.trim()).append(" ");
         } else {
             sql.append(" ORDER BY lookup_name ");
@@ -245,7 +249,7 @@ public class DynamicLookupResolver {
      * TABLE DIRECT
      * =========================================================
      */
-    private List<ColumnLookupValue> retrieveTableDirect(UserInfo info, DynamicLookupInfo column, int limit, int page, String search, String value, Map<String, String> contextValues) {
+    private List<ColumnLookupValue> retrieveTableDirect(UserInfo info, DynamicLookupInfo column, int limit, int page, String search, String value, Map<String, String> contextValues, boolean selectableOnly) {
         String tableName = inferTableName(column.columnName);
         if (tableName == null) return new ArrayList<>();
 
@@ -265,7 +269,7 @@ public class DynamicLookupResolver {
         boolean hasValue = value != null && !value.trim().isEmpty();
         boolean hasClientFilter = shouldFilterByClient(info, tableName);
         String validationCode = resolveValidationCode(info, column, contextValues);
-        if (!hasValue && isUnresolved(column.validationCode, validationCode)) return new ArrayList<>();
+        if ((!hasValue || selectableOnly) && isUnresolved(column.validationCode, validationCode)) return new ArrayList<>();
 
         StringBuilder sql = new StringBuilder();
         sql.append(" SELECT ").append(tableName).append(".").append(lookupInfo.keyColumn).append(" AS lookup_value, ");
@@ -308,7 +312,7 @@ public class DynamicLookupResolver {
          * valores seleccionables, pero no debe impedir resolver el
          * display de un valor ya almacenado.
          */
-        if (!hasValue && validationCode != null) {
+        if ((!hasValue || selectableOnly) && validationCode != null) {
             sql.append(hasWhere ? " AND " : " WHERE ");
             sql.append("(").append(validationCode).append(") ");
             hasWhere = true;

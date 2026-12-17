@@ -24,6 +24,14 @@ public class ColumnLookupRepository {
         return resolver.retrieve(info, lookup, effectiveLimit, effectivePage, search, value, contextValues);
     }
 
+    /** Valida un ID como opción seleccionable, no solamente como valor histórico. */
+    public boolean isSelectable(UserInfo info, int columnId, String value, Map<String, String> contextValues) {
+        DynamicLookupInfo column = loadColumnInfo(columnId);
+        if (column == null) return false;
+        return resolver.retrieve(info, column, 1, 1, null, value, contextValues, true).stream()
+                .anyMatch(option -> value.equals(option.getValue()) && Boolean.TRUE.equals(option.isIsactive()));
+    }
+
     private DynamicLookupInfo loadColumnInfo(Integer columnId) {
         String sql = " SELECT c.columnname, c.ad_reference_id, c.ad_reference_value_id, c.ad_val_rule_id, vr.code AS validation_code FROM ad_column c LEFT JOIN ad_val_rule vr ON vr.ad_val_rule_id = c.ad_val_rule_id AND vr.isactive = 'Y' WHERE c.ad_column_id = ? AND c.isactive = 'Y' ";
         PreparedStatement ps = null;

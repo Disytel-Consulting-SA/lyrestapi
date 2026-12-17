@@ -32,6 +32,8 @@ get:
           schema:
             type: object
             properties:
+              can_create:
+                type: boolean
               schema_id:
                 type: integer
               name:

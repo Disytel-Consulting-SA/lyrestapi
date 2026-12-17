@@ -1,0 +1,33 @@
+post:
+  summary: Obtiene o crea una combinación contable mediante CORE
+  description: Resuelve una combinación activa por esquema y dimensiones mediante MAccount. El alias se actualiza si se suministra.
+  tags:
+    - accountdialog
+  operationId: resolveAccountCombination
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          required: [schema_id, dimensions]
+          properties:
+            schema_id:
+              type: integer
+            dimensions:
+              type: object
+              additionalProperties:
+                type: string
+            alias:
+              type: string
+  responses:
+    "200":
+      description: Combinación recuperada o creada
+      content:
+        application/json:
+          schema:
+            $ref: '../model/validcombination.yaml#/components/schemas/ValidCombination'
+    "403":
+      description: Sin autorización
+    "409":
+      description: Dimensiones inválidas o error de CORE

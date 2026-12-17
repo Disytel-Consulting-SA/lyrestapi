@@ -354,6 +354,8 @@ paths:
     $ref: ./paths/validcombinations.yaml
   /v1.0/validcombinations/{id}:
     $ref: ./paths/validcombinations_id.yaml
+  /v1.0/validcombinations/resolve:
+    $ref: ./paths/validcombinations_resolve.yaml
   /v1.0/validcombinations/schema:
     $ref: ./paths/validcombinations_schema.yaml
   /v1.0/creditcardsettlements:
