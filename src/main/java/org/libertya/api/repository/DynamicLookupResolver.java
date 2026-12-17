@@ -151,10 +151,11 @@ public class DynamicLookupResolver {
         }
 
         /*
-         * Para una resolución puntual no usamos AD_Ref_Table.WhereClause
-         * ni AD_Val_Rule, pero sí aplicamos la seguridad del rol.
+         * La seguridad del rol se aplica tanto al listado como a la resolución puntual.
+         * La resolución histórica conserva su excepción a las reglas de validación.
+         * No se omite la seguridad por tratarse de una petición HTTP.
          */
-        if (hasValue && info != null && info.hasRole()) {
+        if (info != null && info.hasRole()) {
             MRole role = MRole.get(info.getCtx(), info.getRoleID(), info.getUserID(), false);
             String securedSql = role.addAccessSQL(sql.toString(), referenceInfo.tableName, MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
             sql = new StringBuilder(securedSql);
@@ -319,10 +320,10 @@ public class DynamicLookupResolver {
         }
 
         /*
-         * Resolución puntual: no aplicamos AD_Val_Rule, pero sí
-         * la seguridad real del rol de Libertya.
+         * Aplicar la misma seguridad del rol al listado y a la resolución puntual,
+         * sin alterar las reglas de validación de valores históricos.
          */
-        if (hasValue && info != null && info.hasRole()) {
+        if (info != null && info.hasRole()) {
             MRole role = MRole.get(info.getCtx(), info.getRoleID(), info.getUserID(), false);
             String securedSql = role.addAccessSQL(sql.toString(), tableName, MRole.SQL_FULLYQUALIFIED, MRole.SQL_RO);
             sql = new StringBuilder(securedSql);
