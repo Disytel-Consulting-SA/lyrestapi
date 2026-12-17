@@ -78,7 +78,7 @@ public class BinaryFieldRepository {
 
     public BinaryContent read(UserInfo info, int tableId, int recordId, int columnId)
             throws AuthException, ModelException, NotFoundException {
-        byte[] data = value(info, tableId, recordId, columnId);
+        BinaryContent content = value(info, tableId, recordId, columnId);
         if (content == null) throw new NotFoundException("Campo binario vacío");
         return content;
     }
