@@ -10,6 +10,10 @@ import org.openXpertya.model.MAttachment;
 import org.openXpertya.model.MAttachmentEntry;
 import org.openXpertya.model.M_Table;
 import org.openXpertya.model.PO;
+import org.openXpertya.model.MPreference;
+import org.openXpertya.attachment.AttachmentIntegrationInterface;
+import org.openXpertya.util.Trx;
+import org.springframework.web.multipart.MultipartFile;
 import org.openXpertya.util.DB;
 import org.springframework.stereotype.Repository;
 
@@ -59,6 +63,8 @@ public class AttachmentRepository {
             byte[] bytes = attachment.getBinaryData();
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             if (bytes != null) digest.update(bytes);
+            digest.update((byte)0);
+            if (attachment.getTextMsg() != null) digest.update(attachment.getTextMsg().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             byte[] hash = digest.digest();
             StringBuilder result = new StringBuilder();
             for (byte b : hash) result.append(String.format("%02x", b & 0xff));
@@ -89,7 +95,146 @@ public class AttachmentRepository {
         result.put("version", attachment == null ? null : version(attachment));
         result.put("text", attachment == null ? null : attachment.getTextMsg());
         result.put("entries", entries);
+        result.putAll(capabilities(info, owner));
         return result;
+    }
+
+    // CORE resuelve los límites con Env global; usar la compañía del propietario
+    // explícitamente en REST para no mezclar contextos concurrentes.
+    private int limit(PO owner, boolean remote) {
+        String key = remote ? "RemoteAttachmentMaxSize" : "LocalAttachmentMaxSize";
+        for (String attribute : new String[]{key + "_" + owner.get_TableName(), key}) {
+            String raw = MPreference.GetCustomPreferenceValue(attribute, owner.getAD_Client_ID(), null, null, true);
+            if (raw != null && !raw.trim().isEmpty()) {
+                try { return Integer.parseInt(raw); } catch (NumberFormatException ignored) {}
+            }
+        }
+        return -1;
+    }
+
+    private int remoteLimit(PO owner, AttachmentIntegrationInterface handler) {
+        int limit = limit(owner, true);
+        Integer external = handler == null ? null : handler.getMaxSizeAllowed();
+        if (external != null && external > 0 && limit != 0)
+            limit = limit < 0 ? external : Math.min(limit, external);
+        return limit;
+    }
+
+    private Map<String, Object> capabilities(UserInfo info, PO owner) {
+        boolean writable = true;
+        try { ClientOrgAuth.validateWrite(info, owner, true); }
+        catch (AuthException ex) { writable = false; }
+        int local = limit(owner, false);
+        AttachmentIntegrationInterface handler = MAttachment.isExternalAttachmentEnabled()
+                ? MAttachment.getIntegrationImpl() : null;
+        int remote = remoteLimit(owner, handler);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("can_write", writable);
+        result.put("local_enabled", writable && (MAttachment.isLocalAttachmentEnabled() || info.getClientID() == 0) && local != 0);
+        result.put("remote_enabled", writable && handler != null && remote != 0);
+        result.put("local_max_bytes", local);
+        result.put("remote_max_bytes", remote);
+        return result;
+    }
+
+    public static class Changes {
+        public Integer attachment_id;
+        public String version;
+        public String text;
+        public List<Integer> remove;
+        public List<Boolean> remote;
+        public boolean delete_all;
+    }
+
+    /** Un único guardado CORE para los cambios confirmados en el diálogo. */
+    public Map<String, Object> apply(UserInfo info, int tableId, int recordId, Changes change, List<MultipartFile> uploads)
+            throws AuthException, ModelException, NotFoundException {
+        if (change == null) throw new ModelException("Se requieren cambios");
+        PO initial = owner(info, tableId, recordId);
+        ClientOrgAuth.validateWrite(info, initial, true);
+        Trx trx = Trx.createTrx(Trx.createTrxName());
+        boolean committed = false;
+        try {
+            String tx = trx.getTrxName();
+            String table = initial.get_TableName();
+            // Serializar escritores REST, incluso cuando aún no existe AD_Attachment.
+            try (PreparedStatement ps = DB.prepareStatement("SELECT 1 FROM " + table + " WHERE " + table + "_ID=? FOR UPDATE", tx)) {
+                ps.setInt(1, recordId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) throw new NotFoundException("Registro propietario no disponible");
+                }
+            }
+            PO owner = generic.getPO(info, table, new int[]{recordId}, tx);
+            if (owner == null || owner.getID() != recordId) throw new NotFoundException("Registro propietario no disponible");
+            ClientOrgAuth.validateWrite(info, owner, true);
+            int currentId = 0;
+            try (PreparedStatement ps = DB.prepareStatement("SELECT AD_Attachment_ID FROM AD_Attachment WHERE AD_Table_ID=? AND Record_ID=? ORDER BY AD_Attachment_ID DESC LIMIT 1 FOR UPDATE", tx)) {
+                ps.setInt(1, tableId); ps.setInt(2, recordId);
+                try (ResultSet rs = ps.executeQuery()) { if (rs.next()) currentId = rs.getInt(1); }
+            }
+            MAttachment attachment = currentId == 0 ? null : new MAttachment(info.getCtx(), currentId, tx);
+            if (!Objects.equals(change.attachment_id, currentId == 0 ? null : Integer.valueOf(currentId))
+                    || !Objects.equals(change.version, attachment == null ? null : version(attachment)))
+                throw new ModelException("El adjunto cambió; vuelva a consultar sus entradas");
+            if (attachment != null) verifyOwner(attachment, owner);
+            List<MultipartFile> files = uploads == null ? Collections.emptyList() : uploads;
+            List<Boolean> modes = change.remote == null ? Collections.emptyList() : change.remote;
+            List<Integer> remove = change.remove == null ? Collections.emptyList() : change.remove;
+            if (files.size() != modes.size()) throw new ModelException("Falta indicar el almacenamiento de cada archivo");
+            if (change.delete_all) {
+                if (!files.isEmpty() || !remove.isEmpty()) throw new ModelException("La eliminación completa es una operación independiente");
+                if (attachment != null && !attachment.delete(true)) throw new ModelException("No se pudo eliminar el adjunto");
+            } else {
+                if (attachment == null) {
+                    attachment = new MAttachment(info.getCtx(), tableId, recordId, tx);
+                    attachment.setClientOrg(owner.getAD_Client_ID(), owner.getAD_Org_ID());
+                }
+                MAttachmentEntry[] entries = attachment.getEntries();
+                Set<Integer> removals = new HashSet<>(remove);
+                if (removals.size() != remove.size()) throw new ModelException("Índices de eliminación duplicados");
+                for (Integer i : removals)
+                    if (i == null || i < 0 || i >= entries.length) throw new ModelException("Entrada inválida");
+                Set<String> names = new HashSet<>();
+                for (int i = 0; i < entries.length; i++)
+                    if (!removals.contains(i)) names.add(entries[i].getName());
+                Map<String, Object> caps = capabilities(info, owner);
+                AttachmentIntegrationInterface handler = Boolean.TRUE.equals(caps.get("remote_enabled")) ? MAttachment.getIntegrationImpl() : null;
+                List<byte[]> contents = new ArrayList<>();
+                for (int i = 0; i < files.size(); i++) {
+                    MultipartFile file = files.get(i);
+                    boolean remote = Boolean.TRUE.equals(modes.get(i));
+                    String name = file.getOriginalFilename();
+                    if (name == null || name.trim().isEmpty() || name.contains("/") || name.contains("\\") || name.chars().anyMatch(Character::isISOControl) || !names.add(name))
+                        throw new ModelException("Nombre de archivo inválido o duplicado");
+                    if (!Boolean.TRUE.equals(caps.get(remote ? "remote_enabled" : "local_enabled")))
+                        throw new AuthException("Almacenamiento no habilitado");
+                    int max = (Integer)caps.get(remote ? "remote_max_bytes" : "local_max_bytes");
+                    if (max > 0 && file.getSize() > max) throw new ModelException("El archivo supera el tamaño permitido");
+                    contents.add(file.getBytes());
+                }
+                // CORE elimina el contenedor al confirmar la última entrada.
+                if (entries.length == removals.size() && files.isEmpty()) {
+                    if (currentId != 0 && !attachment.delete(true)) throw new ModelException("No se pudo eliminar el adjunto");
+                } else {
+                    List<Integer> ordered = new ArrayList<>(removals);
+                    ordered.sort(Collections.reverseOrder());
+                    for (int i : ordered) if (!attachment.deleteEntry(i)) throw new ModelException("No se pudo quitar la entrada");
+                    for (int i = 0; i < files.size(); i++)
+                        if (!attachment.addEntry(files.get(i).getOriginalFilename(), contents.get(i), Boolean.TRUE.equals(modes.get(i)) ? handler : null))
+                            throw new ModelException("No se pudo incorporar el archivo");
+                    // Mantener TextMsg cambiado hasta save: CORE utiliza este campo para marcar cambios en entradas.
+                    attachment.setTextMsg(change.text);
+                    if (!attachment.save()) throw new ModelException("No se pudieron guardar los adjuntos");
+                }
+            }
+            if (!trx.commit()) throw new ModelException("No se pudo confirmar la transacción");
+            committed = true;
+        } catch (java.io.IOException | SQLException ex) {
+            throw new ModelException("No se pudieron procesar los adjuntos");
+        } finally {
+            try { if (!committed) trx.rollback(); } finally { trx.close(false); }
+        }
+        return list(info, tableId, recordId);
     }
 
     public BinaryContent read(UserInfo info, int attachmentId, int index, String expectedVersion)

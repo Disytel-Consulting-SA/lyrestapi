@@ -30,6 +30,16 @@ get:
               text:
                 type: string
                 nullable: true
+              can_write:
+                type: boolean
+              local_enabled:
+                type: boolean
+              remote_enabled:
+                type: boolean
+              local_max_bytes:
+                type: integer
+              remote_max_bytes:
+                type: integer
               entries:
                 type: array
                 items:

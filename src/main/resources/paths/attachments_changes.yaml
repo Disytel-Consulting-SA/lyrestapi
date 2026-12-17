@@ -1,0 +1,45 @@
+post:
+  summary: Confirma los cambios de adjuntos del registro
+  tags: [attachments]
+  operationId: applyAttachmentChanges
+  parameters:
+    - name: tableId
+      in: path
+      required: true
+      schema:
+        type: integer
+    - name: recordId
+      in: path
+      required: true
+      schema:
+        type: integer
+  requestBody:
+    required: true
+    content:
+      multipart/form-data:
+        schema:
+          type: object
+          required: [changes]
+          properties:
+            changes:
+              type: string
+              description: JSON con attachment_id, version, text, remove (índices), remote (boolean por archivo) y delete_all
+            files:
+              type: array
+              items:
+                type: string
+                format: binary
+  responses:
+    '200':
+      description: Listado actualizado
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+    '403':
+      description: Operación no autorizada
+    '404':
+      description: Propietario no disponible
+    '409':
+      description: Conflicto de versión o error de persistencia
