@@ -571,4 +571,7 @@ paths:
     $ref: ./paths/columns_id_lookup.yaml
   /v1.0/roleoptions:
     $ref: ./paths/roles_options.yaml
-
+  /v1.0/attachments/{tableId}/{recordId}:
+    $ref: ./paths/attachments_table_record.yaml
+  /v1.0/attachments/{attachmentId}/entries/{index}:
+    $ref: ./paths/attachments_entry.yaml

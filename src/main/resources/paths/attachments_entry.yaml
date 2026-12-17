@@ -1,0 +1,35 @@
+get:
+  summary: Descarga una entrada local o remota
+  tags: [attachments]
+  operationId: downloadAttachmentEntry
+  parameters:
+    - name: attachmentId
+      in: path
+      required: true
+      schema:
+        type: integer
+    - name: index
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 0
+    - name: version
+      in: query
+      required: true
+      schema:
+        type: string
+  responses:
+    '200':
+      description: Contenido del archivo
+      content:
+        application/octet-stream:
+          schema:
+            type: string
+            format: binary
+    '403':
+      description: Acceso no autorizado
+    '404':
+      description: Adjunto o entrada no disponible
+    '409':
+      description: Versión desactualizada o recuperación fallida

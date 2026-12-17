@@ -1,0 +1,50 @@
+get:
+  summary: Recupera los adjuntos del registro propietario
+  tags: [attachments]
+  operationId: listRecordAttachments
+  parameters:
+    - name: tableId
+      in: path
+      required: true
+      schema:
+        type: integer
+    - name: recordId
+      in: path
+      required: true
+      schema:
+        type: integer
+  responses:
+    '200':
+      description: Metadatos sin recuperar el contenido remoto
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              attachment_id:
+                type: integer
+                nullable: true
+              version:
+                type: string
+                nullable: true
+              text:
+                type: string
+                nullable: true
+              entries:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    index:
+                      type: integer
+                      minimum: 0
+                    name:
+                      type: string
+                    remote:
+                      type: boolean
+    '403':
+      description: Acceso no autorizado
+    '404':
+      description: Propietario no disponible
+    '409':
+      description: Identidad no soportada o contexto inválido
