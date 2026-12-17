@@ -46,7 +46,7 @@ public class BinaryFieldRepository {
         if (raw == null) return null;
         if (!(raw instanceof byte[])) throw new ModelException("Tipo de contenido binario no soportado");
         byte[] data = (byte[])raw;
-        String name = table.getTableName() + "-" + recordId + "-" + column.getColumnName();
+        String name = table.getTableName() + "-" + column.getColumnName() + "-" + recordId;
         return new BinaryContent(name + extension(data), data);
     }
 
@@ -57,7 +57,46 @@ public class BinaryFieldRepository {
         if (startsWith(data, 0xff, 0xd8, 0xff)) return ".jpg";
         if (startsWith(data, 0x47, 0x49, 0x46, 0x38, 0x37, 0x61)
                 || startsWith(data, 0x47, 0x49, 0x46, 0x38, 0x39, 0x61)) return ".gif";
+        // TC_OBJECT (0x73), TC_CLASSDESC (0x72) y nombre de la clase raíz.
+        // No deserializar contenido recibido del usuario.
+        if (startsWith(data, 0xac, 0xed, 0x00, 0x05, 0x73, 0x72) && data.length >= 8) {
+            byte[] name = "net.sf.jasperreports.engine.JasperReport".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+            int length = ((data[6] & 0xff) << 8) | (data[7] & 0xff);
+            if (length == name.length && data.length >= 8 + length) {
+                boolean matches = true;
+                for (int i = 0; i < length; i++)
+                    if (data[8 + i] != name[i]) { matches = false; break; }
+                if (matches) return ".jasper";
+            }
+        }
+        if (isJrxml(data)) return ".jrxml";
         return ".bin";
+    }
+
+    /** Leer únicamente el elemento raíz, sin resolver DTD ni entidades externas. */
+    private boolean isJrxml(byte[] data) {
+        if (data.length == 0) return false;
+        // Acotar la inspección y evitar parsear contenido arbitrario de gran tamaño.
+        int length = Math.min(data.length, 65536);
+        javax.xml.stream.XMLStreamReader reader = null;
+        try {
+            javax.xml.stream.XMLInputFactory factory = javax.xml.stream.XMLInputFactory.newFactory();
+            factory.setProperty(javax.xml.stream.XMLInputFactory.SUPPORT_DTD, false);
+            factory.setProperty(javax.xml.stream.XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+            factory.setXMLResolver((publicId, systemId, baseURI, namespace) -> {
+                throw new javax.xml.stream.XMLStreamException("Resolución externa no permitida");
+            });
+            reader = factory.createXMLStreamReader(new java.io.ByteArrayInputStream(data, 0, length));
+            while (reader.hasNext()) {
+                if (reader.next() == javax.xml.stream.XMLStreamConstants.START_ELEMENT)
+                    return "jasperReport".equals(reader.getLocalName());
+            }
+        } catch (javax.xml.stream.XMLStreamException | IllegalArgumentException ex) {
+            return false;
+        } finally {
+            if (reader != null) try { reader.close(); } catch (javax.xml.stream.XMLStreamException ignored) {}
+        }
+        return false;
     }
 
     private boolean startsWith(byte[] data, int... signature) {
