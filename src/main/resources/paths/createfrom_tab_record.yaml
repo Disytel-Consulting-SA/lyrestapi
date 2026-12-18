@@ -1,0 +1,53 @@
+get:
+  tags:
+    - createfrom
+  summary: Configuración y documentos origen de Crear Desde
+  description: Consulta de solo lectura para remitos. Sin source devuelve los tipos de origen elegibles; con source devuelve una página de documentos del socio comercial de la cabecera. No crea líneas.
+  operationId: retrieveCreateFromSources
+  parameters:
+    - in: path
+      name: tabId
+      required: true
+      schema:
+        type: integer
+    - in: path
+      name: recordId
+      required: true
+      schema:
+        type: integer
+    - in: query
+      name: source
+      schema:
+        type: string
+        enum: [order, invoice-order, invoice]
+    - in: query
+      name: search
+      schema:
+        type: string
+      description: Búsqueda por número de documento
+    - in: query
+      name: limit
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    - in: query
+      name: page
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+  responses:
+    "200":
+      description: Contexto y orígenes compatibles con el documento destino
+      content:
+        application/json:
+          schema:
+            $ref: '../model/createfromsources.yaml#/components/schemas/CreateFromSources'
+    "403":
+      description: Sin autorización
+    "404":
+      description: Pestaña o registro no disponible
+    "409":
+      description: Contexto o fuente inválidos

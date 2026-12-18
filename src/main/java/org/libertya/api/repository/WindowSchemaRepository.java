@@ -849,6 +849,8 @@ public class WindowSchemaRepository {
                     // Como en VCreateFrom, estos botones tienen un diálogo específico.
                     // No ejecutar el AD_Process asociado como si fuese un proceso común.
                     reference.buttonType("create-from");
+                    if ("M_InOut".equalsIgnoreCase(tab.getTablename()))
+                        reference.endpoint("/v1.0/createfrom/" + tab.getAdTabId());
                 } else {
                     Integer processId = fieldProcessIds.get(field.getAdFieldId());
 

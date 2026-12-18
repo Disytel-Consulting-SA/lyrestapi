@@ -1,0 +1,42 @@
+components:
+  schemas:
+    CreateFromSources:
+      type: object
+      required: [sales_transaction, bpartner_id, warehouse_id, source_types, documents]
+      properties:
+        sales_transaction:
+          type: boolean
+        bpartner_id:
+          type: integer
+        warehouse_id:
+          type: integer
+        source_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreateFromSourceType'
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreateFromDocumentOption'
+
+    CreateFromSourceType:
+      type: object
+      required: [value, name]
+      properties:
+        value:
+          type: string
+        name:
+          type: string
+
+    CreateFromDocumentOption:
+      type: object
+      required: [id, document_no, date, total]
+      properties:
+        id:
+          type: integer
+        document_no:
+          type: string
+        date:
+          type: string
+        total:
+          type: number
