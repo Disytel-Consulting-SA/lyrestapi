@@ -37,7 +37,7 @@ public class ZoomRepository {
             throws AuthException, ModelException, NotFoundException {
         if (info == null || !info.hasRole())
             throw new AuthException("Se requiere un perfil para utilizar Zoom");
-        if (windowId <= 0 || tabId <= 0 || recordId <= 0)
+        if (windowId <= 0 || tabId <= 0 || recordId < 0)
             throw new ModelException("Identificadores de Zoom inválidos");
 
         WindowSchema schema = visibleSchema(info, windowId);
@@ -71,7 +71,8 @@ public class ZoomRepository {
 
             // La lectura por identidad aplica permisos de tabla, cliente,
             // organización y registro antes de consultar el contexto de venta/compra.
-            GenericRecord record = readIdentity(info, spec, recordId, spec.getKeyColumn() + ",IsSOTrx");
+            GenericRecord record = recordId == 0 ? null
+                    : readIdentity(info, spec, recordId, spec.getKeyColumn() + ",IsSOTrx");
             windowId = zoomWindow(spec.getTableName(), record, Boolean.TRUE.equals(schema.isIssotrx()));
             schema = visibleSchema(info, windowId);
             tab = null;
@@ -83,6 +84,20 @@ public class ZoomRepository {
             }
             if (tab == null)
                 throw new AuthException("La ventana de destino no contiene una pestaña accesible para la tabla referenciada");
+        }
+
+        // Sin registro seleccionado se autoriza el alta, no una consulta
+        // abierta de la tabla. En un detalle vacío no hay identidad padre
+        // que permita construir un contexto inequívoco.
+        if (recordId == 0) {
+            if (tab.getTablevel() != 0)
+                throw new ModelException("Para crear mediante Zoom en una pestaña detalle se necesita un registro padre");
+            GenericRepository.TableSpec spec = generic.resolveTable(info, tab.getTablename());
+            if (!canCreate(info, windowId, tab))
+                throw new AuthException("El perfil no tiene permiso para crear registros en la ventana de destino");
+            generic.checkWriteAccess(info, spec);
+            records.validateTabWrite(info, tab.getAdTabId(), true);
+            return destination(windowId, tab.getAdTabId(), 0, Collections.emptyMap(), true);
         }
 
         // Resolver de hijo a raíz, comprobando el acceso por identidad
@@ -133,18 +148,36 @@ public class ZoomRepository {
                 ancestors.put(item.getAdTabId(), Collections.singletonMap(key, id));
             }
         }
+        return destination(windowId, tab.getAdTabId(), recordId, ancestors, canCreate(info, windowId, tab));
+    }
+
+    private boolean canCreate(UserInfo info, int windowId, WindowSchemaTab tab) {
+        MRole role = MRole.get(info.getCtx(), info.getRoleID(), info.getUserID(), false);
+        return role != null
+                && Boolean.TRUE.equals(role.getWindowAccess(windowId))
+                && Boolean.TRUE.equals(role.getTabAccess(windowId, tab.getAdTabId()))
+                && Boolean.TRUE.equals(tab.isIsinsertrecord())
+                && !Boolean.TRUE.equals(tab.isIsreadonly())
+                && tab.getCrudEndpoints() != null
+                && tab.getCrudEndpoints().get("POST") != null
+                && tab.getCrudEndpoints().get("GET") != null;
+    }
+
+    private Map<String, Object> destination(int windowId, int tabId, int recordId,
+            Map<Integer, Map<String, Integer>> ancestors, boolean canCreate) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("windowId", windowId);
-        result.put("tabId", tab.getAdTabId());
+        result.put("tabId", tabId);
         result.put("recordId", recordId);
         result.put("ancestors", ancestors);
+        result.put("canCreate", canCreate);
         return result;
     }
 
     private WindowSchema visibleSchema(UserInfo info, int id) throws AuthException {
         WindowSchema schema = schemas.retrieve(info, id, null);
         if (schema == null || schema.getTabs() == null || schema.getTabs().isEmpty())
-            throw new AuthException("El perfil no tiene acceso a la ventana " + id);
+            throw new AuthException("El perfil no tiene acceso a la ventana solicitada");
         return schema;
     }
 
@@ -174,7 +207,7 @@ public class ZoomRepository {
             ps.setString(1, tableName);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    Object value = record.get("issotrx");
+                    Object value = record == null ? null : record.get("issotrx");
                     boolean sales = value == null ? sourceIsSOTrx : Boolean.TRUE.equals(value) || "Y".equals(value);
                     int purchase = rs.getInt(2);
                     int window = !sales && purchase > 0 ? purchase : rs.getInt(1);
@@ -192,3 +225,4 @@ public class ZoomRepository {
                 || "AD_User_ID".equalsIgnoreCase(key) || "AD_Role_ID".equalsIgnoreCase(key);
     }
 }
+

@@ -5,7 +5,9 @@ get:
     la ventana de venta o compra, pestaña y registro destino. Sin columnId
     valida directamente un destino, incluso al recargar el navegador.
     Solo admite claves numéricas simples y vínculos ancestrales directos.
-    No devuelve colecciones de registros.
+    recordId=0 solicita una apertura en modo inserción, únicamente para
+    una pestaña raíz con permisos de alta. Sin un padre identificado no
+    se admiten altas en pestañas detalle vacías. No devuelve colecciones de registros.
   tags:
     - zoom
   operationId: resolveWindowZoom
@@ -22,6 +24,7 @@ get:
         type: integer
     - in: query
       name: recordId
+      description: Identificador positivo del registro, o 0 para abrir en modo inserción
       required: true
       schema:
         type: integer
@@ -45,6 +48,9 @@ get:
                 type: integer
               recordId:
                 type: integer
+              canCreate:
+                type: boolean
+                description: Si el perfil puede crear registros en la pestaña contextual
               ancestors:
                 type: object
                 description: Identidades de las pestañas ancestrales, por AD_Tab_ID
@@ -58,3 +64,4 @@ get:
       description: Metadata no encontrada
     "409":
       description: Identidad o vínculo de Zoom no soportado
+
