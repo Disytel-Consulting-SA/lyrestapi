@@ -68,7 +68,6 @@ public class ProcessFieldStateEngine {
             }
         }
 
-        Map<String, String> values = collectValues(fields);
         List<ProcessParameterState> parameterStates = new ArrayList<>();
         for (MField field : fields) {
             field.lookupLoadComplete();
@@ -77,14 +76,17 @@ public class ProcessFieldStateEngine {
                     .displayed(field.isDisplayed(true)).readonly(!field.isEditablePara(true)));
         }
 
-        return new ProcessState().values(values).parameters(parameterStates);
+        return new ProcessState().values(collectValues(fields)).parameters(parameterStates);
     }
 
     private void applyValuesAndDefaults(Properties ctx, List<MField> fields, Map<String, String> suppliedValues) {
         for (MField field : fields) {
             String supplied = suppliedValues != null ? suppliedValues.get(field.getColumnName()) : null;
             if (supplied != null) {
-                field.setValue(toCoreValue(field, supplied), true, true);
+                // Igual que ProcessParameter.vetoableChange de Swing: una selección
+                // explícita no necesita estar precargada en la caché del lookup.
+                // Los Search no precargan sus claves; validateValue() valida al final.
+                field.setValue(toCoreValue(field, supplied), true, false);
             } else {
                 Object defaultValue = field.getDefault();
                 if (defaultValue != null) {
