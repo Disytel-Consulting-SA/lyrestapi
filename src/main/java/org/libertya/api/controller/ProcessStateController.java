@@ -21,13 +21,14 @@ import javax.servlet.http.HttpServletRequest;
 public class ProcessStateController implements ProcessstateApi {
     private final JWTUtils jwt;
     private final HttpServletRequest request;
+    private final ProcessFieldStateEngine fieldStateEngine;
     private static final Logger log = LoggerFactory.getLogger(ProcessStateController.class);
 
     @Override
     public ResponseEntity<ProcessState> evaluateProcessState(Integer id, ProcessStateRequest body) {
         try {
             UserInfo info = jwt.infoOf(request);
-            ProcessState state = new ProcessFieldStateEngine().resolve(info, id, body);
+            ProcessState state = fieldStateEngine.resolve(info, id, body);
             return ResponseEntity.ok(state);
         } catch (AuthException e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();

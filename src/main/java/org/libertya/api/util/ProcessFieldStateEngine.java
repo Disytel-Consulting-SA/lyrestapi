@@ -1,5 +1,6 @@
 package org.libertya.api.util;
 
+import lombok.RequiredArgsConstructor;
 import org.libertya.api.common.UserInfo;
 import org.libertya.api.repository.GenericRepository;
 import org.libertya.api.stub.model.GenericRecord;
@@ -13,6 +14,7 @@ import org.openXpertya.model.MLookup;
 import org.openXpertya.util.DB;
 import org.openXpertya.util.DisplayType;
 import org.openXpertya.util.Env;
+import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.sql.PreparedStatement;
@@ -28,7 +30,11 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.StringTokenizer;
 
+@Component
+@RequiredArgsConstructor
 public class ProcessFieldStateEngine {
+    private final GenericRepository repository;
+
     private static final int WINDOW_NO = 100;
 
     public ProcessState resolve(UserInfo info, int processId, ProcessStateRequest request) throws Exception {
@@ -166,7 +172,6 @@ public class ProcessFieldStateEngine {
     private void loadRecordContext(UserInfo info, Properties ctx, ProcessStateRequest request) throws Exception {
         if (request == null || request.getTable() == null || request.getTable().trim().isEmpty() || request.getRecordId() == null) return;
 
-        GenericRepository repository = new GenericRepository();
         GenericRepository.TableSpec spec = repository.resolveTable(info, request.getTable().trim());
         Optional<GenericRecord> record = repository.retrieveRecord(info, spec.getTableName(), request.getRecordId(), null);
         if (!record.isPresent()) throw new IllegalArgumentException("No existe " + spec.getTableName() + " ID=" + request.getRecordId());

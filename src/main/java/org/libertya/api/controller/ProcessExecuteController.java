@@ -21,13 +21,14 @@ import javax.servlet.http.HttpServletRequest;
 public class ProcessExecuteController implements ProcessexecuteApi {
     private final JWTUtils jwt;
     private final HttpServletRequest request;
+    private final ProcessExecutor executor;
     private static final Logger log = LoggerFactory.getLogger(ProcessExecuteController.class);
 
     @Override
     public ResponseEntity<ProcessExecuteResponse> executeProcess(Integer id, ProcessExecuteRequest body) {
         try {
             UserInfo info = jwt.infoOf(request);
-            return ResponseEntity.ok(new ProcessExecutor().execute(info, id, body));
+            return ResponseEntity.ok(executor.execute(info, id, body));
         } catch (AuthException e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         } catch (IllegalArgumentException e) {

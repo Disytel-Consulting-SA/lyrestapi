@@ -1,5 +1,6 @@
 package org.libertya.api.util;
 
+import lombok.RequiredArgsConstructor;
 import org.libertya.api.common.UserInfo;
 import org.libertya.api.repository.GenericRepository;
 import org.libertya.api.stub.model.GenericRecord;
@@ -11,6 +12,7 @@ import org.openXpertya.model.M_Table;
 import org.openXpertya.process.ProcessInfo;
 import org.openXpertya.util.DisplayType;
 import org.openXpertya.util.Env;
+import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -21,7 +23,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 
+@Component
+@RequiredArgsConstructor
 public class ProcessExecutor {
+    private final GenericRepository repository;
+
 
     public ProcessExecuteResponse execute(UserInfo info, int processId, ProcessExecuteRequest request) throws Exception {
         Properties ctx = new Properties();
@@ -34,7 +40,7 @@ public class ProcessExecutor {
         Integer recordId = null;
         if (request != null && request.getTable() != null && !request.getTable().trim().isEmpty()) {
             if (request.getRecordId() == null) throw new IllegalArgumentException("record_id es obligatorio cuando se informa table");
-            GenericRepository repository = new GenericRepository();
+
             GenericRepository.TableSpec spec = repository.resolveTable(info, request.getTable().trim());
             Optional<GenericRecord> record = repository.retrieveRecord(info, spec.getTableName(), request.getRecordId(), null);
             if (!record.isPresent()) throw new IllegalArgumentException("No existe " + spec.getTableName() + " ID=" + request.getRecordId());
