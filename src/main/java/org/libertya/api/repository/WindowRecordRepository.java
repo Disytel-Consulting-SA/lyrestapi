@@ -754,7 +754,7 @@ public class WindowRecordRepository extends AbstractRepository {
      * acepta únicamente una columna IsParent inequívoca que referencie la
      * tabla padre. Nunca deduce la relación solo por coincidencia de nombres.
      */
-    private String resolveParentLinkColumn(int tabId, int parentTableId, String parentKey)
+    String resolveParentLinkColumn(int tabId, int parentTableId, String parentKey)
             throws ModelException, AuthException {
         String sql = "SELECT t.AD_Column_ID, c.ColumnName FROM AD_Tab t "
                 + "LEFT JOIN AD_Column c ON c.AD_Column_ID=t.AD_Column_ID "

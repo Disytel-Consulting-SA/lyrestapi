@@ -1,0 +1,60 @@
+get:
+  summary: Resuelve y valida el destino contextual de Zoom
+  description: >
+    Con columnId resuelve la referencia de la pestaña origen y determina
+    la ventana de venta o compra, pestaña y registro destino. Sin columnId
+    valida directamente un destino, incluso al recargar el navegador.
+    Solo admite claves numéricas simples y vínculos ancestrales directos.
+    No devuelve colecciones de registros.
+  tags:
+    - zoom
+  operationId: resolveWindowZoom
+  parameters:
+    - in: path
+      name: windowId
+      required: true
+      schema:
+        type: integer
+    - in: query
+      name: tabId
+      required: true
+      schema:
+        type: integer
+    - in: query
+      name: recordId
+      required: true
+      schema:
+        type: integer
+    - in: query
+      name: columnId
+      description: Columna de referencia de la pestaña origen (omitir para validar el destino directo)
+      schema:
+        type: integer
+  responses:
+    "200":
+      description: Destino contextual autorizado
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [windowId, tabId, recordId, ancestors]
+            properties:
+              windowId:
+                type: integer
+              tabId:
+                type: integer
+              recordId:
+                type: integer
+              ancestors:
+                type: object
+                description: Identidades de las pestañas ancestrales, por AD_Tab_ID
+                additionalProperties:
+                  type: object
+                  additionalProperties:
+                    type: integer
+    "403":
+      description: Ventana, pestaña, campo o registro no autorizado
+    "404":
+      description: Metadata no encontrada
+    "409":
+      description: Identidad o vínculo de Zoom no soportado

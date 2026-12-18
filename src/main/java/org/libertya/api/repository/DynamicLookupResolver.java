@@ -48,6 +48,36 @@ public class DynamicLookupResolver {
         return new ArrayList<>();
     }
 
+    /** Destino de Zoom: utiliza exactamente la misma metadata que los lookups. */
+    LookupTarget resolveTarget(DynamicLookupInfo column) {
+        if (column == null || column.referenceId == null) return null;
+        if (column.referenceId == REFERENCE_TABLE
+                || (column.referenceId == REFERENCE_SEARCH
+                    && column.referenceValueId != null && column.referenceValueId > 0)) {
+            if (column.referenceValueId == null || column.referenceValueId <= 0) return null;
+            TableReferenceInfo target = loadTableReferenceInfo(column.referenceValueId);
+            if (target != null && target.tableName != null && target.keyColumn != null)
+                return new LookupTarget(target.tableName, target.keyColumn);
+        } else if (column.referenceId == REFERENCE_TABLE_DIRECT || column.referenceId == REFERENCE_SEARCH) {
+            String tableName = inferTableName(column.columnName);
+            if (tableName == null) return null;
+            TableLookupInfo target = loadTableLookupInfo(tableName);
+            if (target != null && target.keyColumn != null)
+                return new LookupTarget(tableName, target.keyColumn);
+        }
+        return null;
+    }
+
+    static final class LookupTarget {
+        final String tableName;
+        final String keyColumn;
+
+        LookupTarget(String tableName, String keyColumn) {
+            this.tableName = tableName;
+            this.keyColumn = keyColumn;
+        }
+    }
+
     /**
      * =========================================================
      * TABLE
@@ -603,3 +633,4 @@ public class DynamicLookupResolver {
     }
 
 }
+

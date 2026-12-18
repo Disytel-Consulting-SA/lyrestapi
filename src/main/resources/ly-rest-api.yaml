@@ -535,6 +535,8 @@ paths:
   /v1.0/processparatrls/{idProcessPara}/{idLanguage}:
     $ref: ./paths/processpara_trls_id_id.yaml
   # augmented metadata end-points
+  /v1.0/windows/{windowId}/zoom:
+    $ref: ./paths/windows_id_zoom.yaml
   /v1.0/windows/{id}/schema:
     $ref: ./paths/windows_id_schema.yaml
   /v1.0/processes/{id}/schema:
@@ -583,3 +585,4 @@ paths:
     $ref: ./paths/binaryfields_content.yaml
   /v1.0/windowbinary/{tabId}/record:
     $ref: ./paths/windowbinary_record.yaml
+
