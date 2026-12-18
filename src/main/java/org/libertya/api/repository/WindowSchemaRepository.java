@@ -843,6 +843,12 @@ public class WindowSchemaRepository {
 
                 if ("DocAction".equals(field.getColumnname())) {
                     reference.buttonType("document-action");
+                } else if ("CreateFrom".equalsIgnoreCase(field.getColumnname())
+                        && ("C_Invoice".equalsIgnoreCase(tab.getTablename())
+                            || "M_InOut".equalsIgnoreCase(tab.getTablename()))) {
+                    // Como en VCreateFrom, estos botones tienen un diálogo específico.
+                    // No ejecutar el AD_Process asociado como si fuese un proceso común.
+                    reference.buttonType("create-from");
                 } else {
                     Integer processId = fieldProcessIds.get(field.getAdFieldId());
 
