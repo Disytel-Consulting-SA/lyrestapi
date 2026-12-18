@@ -39,11 +39,11 @@ public class WindowRecordQuery   {
   @JsonProperty("page")
   private Integer page = null;
 
-  @JsonProperty("include_binary_sizes")
-  private Boolean includeBinarySizes = false;
-
   @JsonProperty("include_total")
   private Boolean includeTotal = false;
+
+  @JsonProperty("include_binary_sizes")
+  private Boolean includeBinarySizes = false;
 
   public WindowRecordQuery parentValues(Map<String, String> parentValues) {
     this.parentValues = parentValues;
@@ -167,20 +167,6 @@ public class WindowRecordQuery   {
     this.page = page;
   }
 
-  public WindowRecordQuery includeBinarySizes(Boolean includeBinarySizes) {
-    this.includeBinarySizes = includeBinarySizes;
-    return this;
-  }
-
-  @Schema(description = "Incluye tamaños en bytes de columnas binarias no confidenciales, sin transferir contenido.")
-  public Boolean isIncludeBinarySizes() {
-    return includeBinarySizes;
-  }
-
-  public void setIncludeBinarySizes(Boolean includeBinarySizes) {
-    this.includeBinarySizes = includeBinarySizes;
-  }
-
   public WindowRecordQuery includeTotal(Boolean includeTotal) {
     this.includeTotal = includeTotal;
     return this;
@@ -198,6 +184,25 @@ public class WindowRecordQuery   {
 
   public void setIncludeTotal(Boolean includeTotal) {
     this.includeTotal = includeTotal;
+  }
+
+  public WindowRecordQuery includeBinarySizes(Boolean includeBinarySizes) {
+    this.includeBinarySizes = includeBinarySizes;
+    return this;
+  }
+
+  /**
+   * Incluye el tamaño en bytes como valor numérico de las columnas binarias solicitadas, sin transferir su contenido. Se omiten los valores nulos, confidenciales y binarios de AD_Attachment. 
+   * @return includeBinarySizes
+   **/
+  @Schema(description = "Incluye el tamaño en bytes como valor numérico de las columnas binarias solicitadas, sin transferir su contenido. Se omiten los valores nulos, confidenciales y binarios de AD_Attachment. ")
+  
+    public Boolean isIncludeBinarySizes() {
+    return includeBinarySizes;
+  }
+
+  public void setIncludeBinarySizes(Boolean includeBinarySizes) {
+    this.includeBinarySizes = includeBinarySizes;
   }
 
 

@@ -378,7 +378,8 @@ public class WindowSchemaField   {
    * @return isvirtual
    **/
   @Schema(description = "Indica si la columna es virtual y no admite persistencia directa")
-  public Boolean isIsvirtual() {
+  
+    public Boolean isIsvirtual() {
     return isvirtual;
   }
 

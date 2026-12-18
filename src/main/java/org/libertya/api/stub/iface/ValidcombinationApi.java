@@ -112,7 +112,7 @@ public interface ValidcombinationApi {
     }
 
 
-    @Operation(summary = "Retorna la lista de combinaciones contables", description = "Retorna la lista de combinaciones contables. Recurso de solo lectura: el mantenimiento se hace desde Libertya. Una combinacion es cuenta mas dimensiones analiticas (organizacion, producto, entidad comercial, proyecto, campania). Solo hace falta consultarlas para imputar con dimensiones: para un asiento sin dimensiones alcanza con enviar c_elementvalue_id en la linea y el modelo resuelve la combinacion solo. Las combinaciones se crean por demanda, con lo cual una cuenta a la que nunca se imputo puede no tener ninguna. ", security = {
+    @Operation(summary = "Retorna la lista de combinaciones contables", description = "Retorna la lista de combinaciones contables.  Una combinacion es cuenta mas dimensiones analiticas (organizacion, producto, entidad comercial, proyecto, campania). Solo hace falta consultarlas para imputar con dimensiones: para un asiento sin dimensiones alcanza con enviar c_elementvalue_id en la linea y el modelo resuelve la combinacion solo. Las combinaciones se crean por demanda, con lo cual una cuenta a la que nunca se imputo puede no tener ninguna. ", security = {
         @SecurityRequirement(name = "jwtAuth")    }, tags={ "validcombination" })
     @ApiResponses(value = { 
         @ApiResponse(responseCode = "200", description = "OK", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = ValidCombination.class)))) })
