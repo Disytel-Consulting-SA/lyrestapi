@@ -52,6 +52,12 @@ generateCreateEndpoint() {
   TABLE="$1"
   ENDPOINT="$2"
 
+  # Las claves deben coincidir exactamente con el mapping de tablas.
+  if ! grep -q "^${TABLE}=" "$ENDPOINTS_FILE"; then
+    echo "Error: tabla $TABLE no registrada en $ENDPOINTS_FILE" >&2
+    exit 1
+  fi
+
   echo "$TABLE=/v1.0/$ENDPOINT" >> "$CREATE_ENDPOINTS_FILE"
 }
 
@@ -219,4 +225,4 @@ echo "" >> "$CREATE_ENDPOINTS_FILE"
 
 generateCreateEndpoint C_Invoice invoiceheaders
 generateCreateEndpoint C_Order   orderheaders
-generateCreateEndpoint M_Inout   inoutheaders
+generateCreateEndpoint M_InOut   inoutheaders
