@@ -314,7 +314,7 @@ public class WindowCalloutExecutor {
     /** MTable.close puede guardar registros modificados: descartar el estado temporal antes de disponer la ventana. */
     public static void discardWindowChanges(MWindow window) {
         for (int i = 0; i < window.getTabCount(); i++) {
-            MTable table = window.getTab(i).getMTable();
+            MTable table = window.getTab(i).getTableModel();
             if (table != null && table.isOpen())
                 table.dataIgnore();
         }
