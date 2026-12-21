@@ -3,6 +3,9 @@ package org.libertya.api.controller;
 import lombok.RequiredArgsConstructor;
 import org.libertya.api.common.UserInfo;
 import org.libertya.api.exception.AuthException;
+import org.libertya.api.exception.ModelException;
+import org.libertya.api.exception.NotFoundException;
+import org.libertya.api.repository.WindowRecordRepository;
 import org.libertya.api.security.JWTUtils;
 import org.libertya.api.stub.iface.WindowstateApi;
 import org.libertya.api.stub.model.WindowCalloutRequest;
@@ -28,6 +31,7 @@ public class WindowRecordStateController implements WindowstateApi {
 
     private final JWTUtils jwt;
     private final HttpServletRequest request;
+    private final WindowRecordRepository records;
 
     private static final CLogger log = CLogger.getCLogger(WindowRecordStateController.class);
     private static final Logger calloutLog = LoggerFactory.getLogger(WindowRecordStateController.class);
@@ -88,7 +92,16 @@ public class WindowRecordStateController implements WindowstateApi {
     public ResponseEntity<WindowCalloutResponse> executeTabFieldCallout(Integer id, WindowCalloutRequest body) {
         try {
             UserInfo info = jwt.infoOf(request);
-            WindowCalloutResponse result = new WindowCalloutExecutor().execute(info, id, body);
+            WindowCalloutResponse result;
+            if (body != null && body.getAncestors() != null && !body.getAncestors().isEmpty()) {
+                try {
+                    result = records.executeDetailCallout(info, id, body);
+                } catch (AuthException e) {
+                    throw new SecurityException(e.getMessage(), e);
+                }
+            } else {
+                result = new WindowCalloutExecutor().execute(info, id, body);
+            }
             return ResponseEntity.ok(result);
         } catch (AuthException e) {
             calloutLog.warn("Callout AD_Tab_ID={}: {}", id, e.getMessage());
@@ -96,10 +109,10 @@ public class WindowRecordStateController implements WindowstateApi {
         } catch (SecurityException e) {
             calloutLog.warn("Callout AD_Tab_ID={}: {}", id, e.getMessage());
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-        } catch (NoSuchElementException e) {
+        } catch (NoSuchElementException | NotFoundException e) {
             calloutLog.warn("Callout AD_Tab_ID={}: {}", id, e.getMessage());
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | ModelException e) {
             calloutLog.warn("Callout AD_Tab_ID={}: {}", id, e.getMessage());
             WindowCalloutResponse error = new WindowCalloutResponse();
             error.setMessage(e.getMessage());

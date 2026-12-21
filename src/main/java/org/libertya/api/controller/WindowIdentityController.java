@@ -17,7 +17,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 
 import javax.servlet.http.HttpServletRequest;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Controller
@@ -60,18 +59,7 @@ public class WindowIdentityController extends AbstractController implements Wind
     }
 
     private Map<Integer, GenericRecord> ancestors(Map<String, GenericRecord> source) throws ModelException {
-        if (source == null)
-            throw new ModelException("Se requiere el contexto ancestral");
-        Map<Integer, GenericRecord> result = new LinkedHashMap<>();
-        for (Map.Entry<String, GenericRecord> entry : source.entrySet()) {
-            String key = entry.getKey();
-            if (key == null || !key.matches("[1-9][0-9]*") || entry.getValue() == null || entry.getValue().isEmpty())
-                throw new ModelException("Identidad ancestral inválida");
-            int tabId = Integer.parseInt(key);
-            if (result.putIfAbsent(tabId, entry.getValue()) != null)
-                throw new ModelException("Identificador de pestaña ancestral duplicado");
-        }
-        return result;
+        return WindowRecordRepository.parseAncestorIdentities(source);
     }
 
     @FunctionalInterface

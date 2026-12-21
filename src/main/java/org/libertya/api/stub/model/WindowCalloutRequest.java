@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.libertya.api.stub.model.GenericRecord;
 import org.springframework.validation.annotation.Validated;
 import javax.validation.Valid;
 import javax.validation.constraints.*;
@@ -27,6 +28,10 @@ public class WindowCalloutRequest   {
   @JsonProperty("record_ids")
   @Valid
   private List<String> recordIds = null;
+
+  @JsonProperty("ancestors")
+  @Valid
+  private Map<String, GenericRecord> ancestors = null;
 
   @JsonProperty("value")
   private Object value = null;
@@ -85,6 +90,34 @@ public class WindowCalloutRequest   {
     this.recordIds = recordIds;
   }
 
+  public WindowCalloutRequest ancestors(Map<String, GenericRecord> ancestors) {
+    this.ancestors = ancestors;
+    return this;
+  }
+
+  public WindowCalloutRequest putAncestorsItem(String key, GenericRecord ancestorsItem) {
+    if (this.ancestors == null) {
+      this.ancestors = new HashMap<>();
+    }
+    this.ancestors.put(key, ancestorsItem);
+    return this;
+  }
+
+  /**
+   * Identidades completas de ancestros indexadas por AD_Tab_ID decimal. Obligatorio para pestañas hijas.
+   * @return ancestors
+   **/
+  @Schema(description = "Identidades completas de ancestros indexadas por AD_Tab_ID decimal. Obligatorio para pestañas hijas.")
+  
+    @Valid
+    public Map<String, GenericRecord> getAncestors() {
+    return ancestors;
+  }
+
+  public void setAncestors(Map<String, GenericRecord> ancestors) {
+    this.ancestors = ancestors;
+  }
+
   public WindowCalloutRequest value(Object value) {
     this.value = value;
     return this;
@@ -135,10 +168,10 @@ public class WindowCalloutRequest   {
   }
 
   /**
-   * Debe ser true; la ejecucion sobre registros existentes aun no esta disponible.
+   * Indica alta nueva; para edición se requiere record_ids.
    * @return inserting
    **/
-  @Schema(description = "Debe ser true; la ejecucion sobre registros existentes aun no esta disponible.")
+  @Schema(description = "Indica alta nueva; para edición se requiere record_ids.")
   
     public Boolean isInserting() {
     return inserting;
@@ -160,6 +193,7 @@ public class WindowCalloutRequest   {
     WindowCalloutRequest windowCalloutRequest = (WindowCalloutRequest) o;
     return Objects.equals(this.adFieldId, windowCalloutRequest.adFieldId) &&
         Objects.equals(this.recordIds, windowCalloutRequest.recordIds) &&
+        Objects.equals(this.ancestors, windowCalloutRequest.ancestors) &&
         Objects.equals(this.value, windowCalloutRequest.value) &&
         Objects.equals(this.values, windowCalloutRequest.values) &&
         Objects.equals(this.inserting, windowCalloutRequest.inserting);
@@ -167,7 +201,7 @@ public class WindowCalloutRequest   {
 
   @Override
   public int hashCode() {
-    return Objects.hash(adFieldId, recordIds, value, values, inserting);
+    return Objects.hash(adFieldId, recordIds, ancestors, value, values, inserting);
   }
 
   @Override
@@ -177,6 +211,7 @@ public class WindowCalloutRequest   {
     
     sb.append("    adFieldId: ").append(toIndentedString(adFieldId)).append("\n");
     sb.append("    recordIds: ").append(toIndentedString(recordIds)).append("\n");
+    sb.append("    ancestors: ").append(toIndentedString(ancestors)).append("\n");
     sb.append("    value: ").append(toIndentedString(value)).append("\n");
     sb.append("    values: ").append(toIndentedString(values)).append("\n");
     sb.append("    inserting: ").append(toIndentedString(inserting)).append("\n");

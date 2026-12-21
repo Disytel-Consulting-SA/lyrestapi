@@ -7,6 +7,14 @@ import org.libertya.api.exception.ModelException;
 import org.libertya.api.exception.NotFoundException;
 import org.libertya.api.stub.model.GenericRecord;
 import org.libertya.api.stub.model.WindowRecordQuery;
+import org.libertya.api.stub.model.WindowCalloutRequest;
+import org.libertya.api.stub.model.WindowCalloutResponse;
+import org.libertya.api.util.WindowCalloutExecutor;
+import org.libertya.api.security.ClientOrgAuth;
+import org.openXpertya.model.MQuery;
+import org.openXpertya.model.MRole;
+import org.openXpertya.model.PO;
+import java.util.LinkedHashMap;
 import org.libertya.api.security.SafeQueryFilter;
 import org.openXpertya.model.MQueryPreparation;
 import org.openXpertya.model.MTab;
@@ -573,6 +581,123 @@ public class WindowRecordRepository extends AbstractRepository {
         } catch (java.sql.SQLException e) {
             throw new ModelException("Error verificando relación padre-hijo: " + e.getMessage());
         }
+    }
+
+    /**
+     * Convierte las identidades por AD_Tab_ID del contrato REST.
+     * Compartido con el CRUD contextual.
+     */
+    public static Map<Integer, GenericRecord> parseAncestorIdentities(Map<String, GenericRecord> source)
+            throws ModelException {
+        if (source == null)
+            throw new ModelException("Se requiere el contexto ancestral");
+        Map<Integer, GenericRecord> result = new LinkedHashMap<>();
+        for (Map.Entry<String, GenericRecord> entry : source.entrySet()) {
+            String key = entry.getKey();
+            if (key == null || !key.matches("[1-9][0-9]*") || entry.getValue() == null || entry.getValue().isEmpty())
+                throw new ModelException("Identidad ancestral inválida");
+            final int tabId;
+            try {
+                tabId = Integer.parseInt(key);
+            } catch (NumberFormatException ex) {
+                throw new ModelException("Identificador ancestral fuera de rango");
+            }
+            if (result.putIfAbsent(tabId, entry.getValue()) != null)
+                throw new ModelException("Identificador de pestaña ancestral duplicado");
+        }
+        return result;
+    }
+
+    /**
+     * Callout de detalle sobre una ventana CORE temporal, con toda la cadena
+     * de ancestros autorizada y cargada desde la base de datos. No guarda POs.
+     */
+    public WindowCalloutResponse executeDetailCallout(UserInfo info, int tabId, WindowCalloutRequest request)
+            throws AuthException, ModelException, NotFoundException {
+        if (request == null || request.getAdFieldId() == null || request.getValues() == null)
+            throw new ModelException("Se requieren ad_field_id y values");
+        boolean inserting = Boolean.TRUE.equals(request.isInserting());
+        Map<Integer, GenericRecord> ancestors = parseAncestorIdentities(request.getAncestors());
+        return inCoreTransaction(trxName -> {
+            List<AncestorIdentity> branch = resolveAncestorIdentities(info, tabId, ancestors, trxName);
+            if (branch.isEmpty())
+                throw new AuthException("El callout de detalle requiere ancestros");
+            Map<String, String> context = validateStructuredAncestors(info, tabId, branch, trxName);
+            validateTabWrite(info, tabId, inserting);
+
+            return withWindowTab(info, tabId, parentQuery(context), (window, tab, windowNo) -> {
+                try {
+                    MRole role = MRole.get(info.getCtx(), info.getRoleID(), info.getUserID(), false);
+                    if (role == null || !Boolean.TRUE.equals(role.getWindowAccess(window.getAD_Window_ID())))
+                        throw new AuthException("Acceso de escritura no autorizado a la ventana");
+                    AncestorIdentity parent = structuredParent(tab, branch);
+                    String link = checkedStructuredLink(info, tab, parent);
+                    GenericRepository.TableSpec spec = genericRepository.resolveTableIdentity(info, tab.getTableName());
+                    if (spec.isView())
+                        throw new AuthException("No se puede ejecutar un callout de escritura sobre una vista");
+                    genericRepository.checkWriteAccess(info, spec);
+
+                    Object[] targetIdentity = null;
+                    if (!inserting) {
+                        String[] keys = spec.getKeyColumns();
+                        if (request.getRecordIds() == null || request.getRecordIds().size() != keys.length)
+                            throw new ModelException("Se requiere la identidad completa del registro");
+                        Map<String, Object> identity = new LinkedHashMap<>();
+                        for (int i = 0; i < keys.length; i++)
+                            identity.put(keys[i], request.getRecordIds().get(i));
+                        targetIdentity = genericRepository.resolveIdentityValues(spec, identity);
+                        lockRecordForWrite(spec, targetIdentity, trxName);
+                        contextualTable(info, tab, windowNo, spec, targetIdentity, trxName);
+                        verifyStructuredParentLink(info, tabId, spec, targetIdentity, parent, trxName);
+                        PO po = getPO(info, spec.getTableName(), keys, targetIdentity, trxName);
+                        ClientOrgAuth.validateWrite(info, po, true);
+                    }
+
+                    // No alcanza con los IDs: los callouts consultan campos de
+                    // la cabecera mediante Env y el estado de cada MTab.
+                    AncestorIdentity previous = null;
+                    for (AncestorIdentity ancestor : branch) {
+                        MTab ancestorTab = findTab(window, ancestor.tabId);
+                        if (previous != null) {
+                            String ancestorLink = checkedStructuredLink(info, ancestorTab, previous);
+                            Env.setContext(info.getCtx(), windowNo, ancestorLink,
+                                    String.valueOf(previous.identity[0]));
+                        }
+                        MQuery query = identityQuery(ancestor.spec, ancestor.identity);
+                        ancestorTab.setQuery(query);
+                        ancestorTab.query(false, 0);
+                        String key = ancestor.spec.getKeyColumns()[0];
+                        if (!ancestorTab.isOpen() || ancestorTab.getRowCount() != 1
+                                || !String.valueOf(ancestor.identity[0]).equals(String.valueOf(ancestorTab.getValue(key))))
+                            throw new AuthException("No se pudo posicionar la pestaña ancestral");
+                        previous = ancestor;
+                    }
+
+                    Env.setContext(info.getCtx(), windowNo, link, String.valueOf(parent.identity[0]));
+                    if (inserting) {
+                        // No cargar ni navegar otras líneas cuando sólo se
+                        // requiere una fila de trabajo temporal.
+                        MQuery empty = new MQuery(spec.getTableName());
+                        empty.addRestriction("1=0");
+                        tab.setQuery(empty);
+                    } else {
+                        tab.setQuery(identityQuery(spec, targetIdentity));
+                    }
+                    return new WindowCalloutExecutor().executeInTab(info, tab, request,
+                            link, (Integer) parent.identity[0]);
+                } finally {
+                    WindowCalloutExecutor.discardWindowChanges(window);
+                }
+            });
+        });
+    }
+
+    private MQuery identityQuery(GenericRepository.TableSpec spec, Object[] identity) {
+        MQuery query = new MQuery(spec.getTableName());
+        String[] keys = spec.getKeyColumns();
+        for (int i = 0; i < keys.length; i++)
+            query.addRestriction(keys[i], MQuery.EQUAL, identity[i]);
+        return query;
     }
 
     /** Alta contextual por identidad completa, sin modificar el contrato histórico. */
@@ -1144,6 +1269,11 @@ public class WindowRecordRepository extends AbstractRepository {
 
     private <T> T withTab(UserInfo info, int adTabId, WindowRecordQuery query, TabOperation<T> operation)
             throws ModelException, NotFoundException, AuthException {
+        return withWindowTab(info, adTabId, query, (window, tab, windowNo) -> operation.perform(tab, windowNo));
+    }
+
+    private <T> T withWindowTab(UserInfo info, int adTabId, WindowRecordQuery query, WindowTabOperation<T> operation)
+            throws ModelException, NotFoundException, AuthException {
 
         if (info == null) {
             throw new AuthException("Usuario no autenticado");
@@ -1183,7 +1313,7 @@ public class WindowRecordRepository extends AbstractRepository {
                     windowNo,
                     query != null ? query.getParentValues() : null);
 
-            return operation.perform(tab, windowNo);
+            return operation.perform(window, tab, windowNo);
         } finally {
             window.dispose();
             Env.clearWinContext(info.getCtx(), windowNo);
@@ -1265,6 +1395,12 @@ public class WindowRecordRepository extends AbstractRepository {
 
 
     /* =========================== Callback interno =========================== */
+
+    @FunctionalInterface
+    private interface WindowTabOperation<T> {
+        T perform(MWindow window, MTab tab, int windowNo)
+                throws ModelException, NotFoundException, AuthException;
+    }
 
     @FunctionalInterface
     private interface TabOperation<T> {

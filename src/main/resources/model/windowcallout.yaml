@@ -22,6 +22,12 @@ components:
           items:
             type: string
 
+        ancestors:
+          type: object
+          description: Identidades completas de ancestros indexadas por AD_Tab_ID decimal. Obligatorio para pestañas hijas.
+          additionalProperties:
+            $ref: './genericrecord.yaml#/components/schemas/GenericRecord'
+
         value:
           nullable: true
           description: Nuevo valor asignado al campo.
@@ -33,7 +39,7 @@ components:
 
         inserting:
           type: boolean
-          description: Debe ser true; la ejecucion sobre registros existentes aun no esta disponible.
+          description: Indica alta nueva; para edición se requiere record_ids.
           default: false
 
 
