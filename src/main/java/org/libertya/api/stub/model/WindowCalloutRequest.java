@@ -108,8 +108,7 @@ public class WindowCalloutRequest   {
    * @return ancestors
    **/
   @Schema(description = "Identidades completas de ancestros indexadas por AD_Tab_ID decimal. Obligatorio para pestañas hijas.")
-  
-    @Valid
+      @Valid
     public Map<String, GenericRecord> getAncestors() {
     return ancestors;
   }

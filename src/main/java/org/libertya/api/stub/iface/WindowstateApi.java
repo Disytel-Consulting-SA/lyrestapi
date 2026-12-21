@@ -114,12 +114,12 @@ public interface WindowstateApi {
     }
 
 
-    @Operation(summary = "Ejecuta el callout asociado a un campo", description = "Ejecuta mediante la logica de Libertya CORE el callout asociado al campo modificado de una pestana dinamica, utilizando los valores actuales del registro como contexto. Actualmente admite solo registros nuevos en pestanas principales (inserting=true). ", security = {
+    @Operation(summary = "Ejecuta el callout asociado a un campo", description = "Ejecuta mediante la logica de Libertya CORE el callout asociado al campo modificado de una pestana dinamica, utilizando los valores actuales del registro como contexto. Admite alta y edición en pestañas principales y de detalle; en detalle requiere las identidades ancestrales para reconstruir y autorizar el contexto. No guarda el registro. ", security = {
         @SecurityRequirement(name = "jwtAuth")    }, tags={ "windowstate" })
     @ApiResponses(value = { 
         @ApiResponse(responseCode = "200", description = "Resultado de la ejecucion del callout", content = @Content(mediaType = "application/json", schema = @Schema(implementation = WindowCalloutResponse.class))),
         
-        @ApiResponse(responseCode = "400", description = "Solicitud invalida o registro no admitido", content = @Content(mediaType = "application/json", schema = @Schema(implementation = WindowCalloutResponse.class))),
+        @ApiResponse(responseCode = "400", description = "Solicitud inválida o contexto no admitido", content = @Content(mediaType = "application/json", schema = @Schema(implementation = WindowCalloutResponse.class))),
         
         @ApiResponse(responseCode = "401", description = "Token ausente, invalido o incompleto"),
         
