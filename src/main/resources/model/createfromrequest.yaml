@@ -6,7 +6,7 @@ components:
       properties:
         source:
           type: string
-          enum: [order, invoice-order, invoice]
+          enum: [order, invoice-order, invoice, shipment]
         source_id:
           type: integer
           minimum: 1

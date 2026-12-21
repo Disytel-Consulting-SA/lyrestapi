@@ -2,7 +2,7 @@ get:
   tags:
     - createfrom
   summary: Configuración y documentos origen de Crear Desde
-  description: Consulta de solo lectura para remitos. Sin source devuelve los tipos de origen elegibles; con source devuelve una página de documentos del socio comercial de la cabecera. No crea líneas.
+  description: Consulta de solo lectura para facturas y remitos. Sin source devuelve los tipos de origen elegibles; con source devuelve una página de documentos del socio comercial de la cabecera. No crea líneas.
   operationId: retrieveCreateFromSources
   parameters:
     - in: path
@@ -19,10 +19,10 @@ get:
       name: source
       schema:
         type: string
-        enum: [order, invoice-order, invoice]
+        enum: [order, invoice-order, invoice, shipment]
     - in: query
       name: sourceId
-      description: Documento seleccionado; permite resolver las ubicaciones del almacén efectivo.
+      description: Documento seleccionado; permite resolver, cuando corresponda, las ubicaciones del almacén efectivo.
       schema:
         type: integer
         minimum: 1
@@ -60,7 +60,7 @@ get:
 post:
   tags:
     - createfrom
-  summary: Incorporar líneas de un documento origen al remito
+  summary: Incorporar líneas de un documento origen al documento destino
   description: Revalida la selección y las cantidades pendientes en el servidor y guarda cabecera, líneas y vínculos en una sola transacción. No completa el documento.
   operationId: createFrom
   parameters:

@@ -10,6 +10,7 @@ components:
           type: integer
         warehouse_id:
           type: integer
+          description: Almacén de la cabecera, o cero si no corresponde
         locator_required:
           type: boolean
         locator_warehouse_id:
@@ -55,6 +56,8 @@ components:
           type: string
         total:
           type: number
+          nullable: true
+          description: Total del documento cuando corresponda; los remitos no poseen total monetario
 
     CreateFromLocator:
       type: object

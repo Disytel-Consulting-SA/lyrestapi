@@ -2,7 +2,7 @@ get:
   tags:
     - createfrom
   summary: Líneas origen elegibles de Crear Desde
-  description: Recupera líneas pendientes para un remito existente. En invoice-order se recuperan las líneas del pedido asociado a la factura. No modifica el destino.
+  description: Recupera líneas pendientes para una factura o un remito existente. En invoice-order se recuperan las líneas del pedido asociado a la factura. No modifica el destino.
   operationId: retrieveCreateFromLines
   parameters:
     - in: path
@@ -20,7 +20,7 @@ get:
       required: true
       schema:
         type: string
-        enum: [order, invoice-order, invoice]
+        enum: [order, invoice-order, invoice, shipment]
     - in: query
       name: sourceId
       required: true
