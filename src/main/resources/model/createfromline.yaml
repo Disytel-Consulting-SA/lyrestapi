@@ -1,0 +1,30 @@
+components:
+  schemas:
+    CreateFromLine:
+      type: object
+      required: [id, line_no, quantity, remaining_quantity]
+      properties:
+        id:
+          type: integer
+          description: Identidad de la línea del pedido o factura origen
+        line_no:
+          type: integer
+        item_code:
+          type: string
+          nullable: true
+        product_name:
+          type: string
+          nullable: true
+        description:
+          type: string
+          nullable: true
+        instance_name:
+          type: string
+          nullable: true
+        uom:
+          type: string
+          nullable: true
+        quantity:
+          type: number
+        remaining_quantity:
+          type: number

@@ -5,6 +5,7 @@ import java.net.URL;
 import java.time.Instant;
 import java.util.Properties;
 import java.util.jar.Manifest;
+import org.libertya.api.common.ScopedCoreContext;
 import org.openXpertya.db.CConnection;
 import org.openXpertya.model.M_Table;
 import org.openXpertya.util.*;
@@ -53,6 +54,7 @@ public class StartupLYService {
         startTime = Instant.now();
         logCoreLocation();
         setConnection();
+        Env.setContextProvider(new ScopedCoreContext());
         startupEnvironment();
     }
 

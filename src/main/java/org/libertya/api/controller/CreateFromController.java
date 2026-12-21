@@ -40,4 +40,20 @@ public class CreateFromController {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Collections.singletonMap("message", e.getMessage()));
         }
     }
+
+    @GetMapping(value = "/v1.0/createfrom/{tabId}/{recordId}/lines", produces = "application/json")
+    public ResponseEntity<?> retrieveLines(@PathVariable("tabId") int tabId,
+            @PathVariable("recordId") int recordId,
+            @RequestParam("source") String source,
+            @RequestParam("sourceId") int sourceId) {
+        try {
+            return ResponseEntity.ok(repository.retrieveLines(jwt.infoOf(request), tabId, recordId, source, sourceId));
+        } catch (AuthException | SecurityException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Collections.singletonMap("message", e.getMessage()));
+        } catch (NotFoundException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Collections.singletonMap("message", e.getMessage()));
+        } catch (ModelException | IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Collections.singletonMap("message", e.getMessage()));
+        }
+    }
 }

@@ -587,4 +587,6 @@ paths:
     $ref: ./paths/windowbinary_record.yaml
   /v1.0/createfrom/{tabId}/{recordId}:
     $ref: ./paths/createfrom_tab_record.yaml
+  /v1.0/createfrom/{tabId}/{recordId}/lines:
+    $ref: ./paths/createfrom_tab_record_lines.yaml
 

@@ -1,0 +1,44 @@
+get:
+  tags:
+    - createfrom
+  summary: Líneas origen elegibles de Crear Desde
+  description: Recupera líneas pendientes para un remito existente. En invoice-order se recuperan las líneas del pedido asociado a la factura. No modifica el destino.
+  operationId: retrieveCreateFromLines
+  parameters:
+    - in: path
+      name: tabId
+      required: true
+      schema:
+        type: integer
+    - in: path
+      name: recordId
+      required: true
+      schema:
+        type: integer
+    - in: query
+      name: source
+      required: true
+      schema:
+        type: string
+        enum: [order, invoice-order, invoice]
+    - in: query
+      name: sourceId
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    "200":
+      description: Líneas elegibles, con cantidades en su unidad de medida
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              $ref: '../model/createfromline.yaml#/components/schemas/CreateFromLine'
+    "403":
+      description: Sin autorización
+    "404":
+      description: Pestaña, registro o documento origen no disponible
+    "409":
+      description: Contexto o fuente inválidos
