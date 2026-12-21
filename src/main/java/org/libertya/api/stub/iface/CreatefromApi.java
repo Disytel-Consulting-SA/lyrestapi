@@ -6,6 +6,8 @@
 package org.libertya.api.stub.iface;
 
 import org.libertya.api.stub.model.CreateFromLine;
+import org.libertya.api.stub.model.CreateFromRequest;
+import org.libertya.api.stub.model.CreateFromResult;
 import org.libertya.api.stub.model.CreateFromSources;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
@@ -58,6 +60,37 @@ public interface CreatefromApi {
         return getRequest().map(r -> r.getHeader("Accept"));
     }
 
+    @Operation(summary = "Incorporar líneas de un documento origen al remito", description = "Revalida la selección y las cantidades pendientes en el servidor y guarda cabecera, líneas y vínculos en una sola transacción. No completa el documento.", security = {
+        @SecurityRequirement(name = "jwtAuth")    }, tags={ "createfrom" })
+    @ApiResponses(value = { 
+        @ApiResponse(responseCode = "200", description = "Líneas incorporadas al documento destino", content = @Content(mediaType = "application/json", schema = @Schema(implementation = CreateFromResult.class))),
+        
+        @ApiResponse(responseCode = "403", description = "Sin autorización"),
+        
+        @ApiResponse(responseCode = "404", description = "Pestaña, registro o documento origen no disponible"),
+        
+        @ApiResponse(responseCode = "409", description = "Selección inválida o error al incorporar las líneas") })
+    @RequestMapping(value = "/v1.0/createfrom/{tabId}/{recordId}",
+        produces = { "application/json" }, 
+        consumes = { "application/json" }, 
+        method = RequestMethod.POST)
+    default ResponseEntity<CreateFromResult> createFrom(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("tabId") Integer tabId, @Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("recordId") Integer recordId, @Parameter(in = ParameterIn.DEFAULT, description = "", required=true, schema=@Schema()) @Valid @RequestBody CreateFromRequest body) {
+        if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
+            if (getAcceptHeader().get().contains("application/json")) {
+                try {
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("{\n  \"line_ids\" : [ 6, 6 ],\n  \"created_count\" : 0\n}", CreateFromResult.class), HttpStatus.NOT_IMPLEMENTED);
+                } catch (IOException e) {
+                    log.error("Couldn't serialize response for content type application/json", e);
+                    return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+                }
+            }
+        } else {
+            log.warn("ObjectMapper or HttpServletRequest not configured in default CreatefromApi interface so no example is generated");
+        }
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+    }
+
+
     @Operation(summary = "Líneas origen elegibles de Crear Desde", description = "Recupera líneas pendientes para un remito existente. En invoice-order se recuperan las líneas del pedido asociado a la factura. No modifica el destino.", security = {
         @SecurityRequirement(name = "jwtAuth")    }, tags={ "createfrom" })
     @ApiResponses(value = { 
@@ -104,13 +137,14 @@ public interface CreatefromApi {
         produces = { "application/json" }, 
         method = RequestMethod.GET)
     default ResponseEntity<CreateFromSources> retrieveCreateFromSources(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("tabId") Integer tabId, @Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("recordId") Integer recordId, @Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema(allowableValues={ "order", "invoice-order", "invoice" }
-)) @Valid @RequestParam(value = "source", required = false) String source, @Parameter(in = ParameterIn.QUERY, description = "Búsqueda por número de documento" ,schema=@Schema()) @Valid @RequestParam(value = "search", required = false) String search, @Min(1) @Max(100) @Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema(allowableValues={  }, minimum="1", maximum="100"
+)) @Valid @RequestParam(value = "source", required = false) String source, @Min(1)@Parameter(in = ParameterIn.QUERY, description = "Documento seleccionado; permite resolver las ubicaciones del almacén efectivo." ,schema=@Schema(allowableValues={  }, minimum="1"
+)) @Valid @RequestParam(value = "sourceId", required = false) Integer sourceId, @Parameter(in = ParameterIn.QUERY, description = "Búsqueda por número de documento" ,schema=@Schema()) @Valid @RequestParam(value = "search", required = false) String search, @Min(1) @Max(100) @Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema(allowableValues={  }, minimum="1", maximum="100"
 , defaultValue="50")) @Valid @RequestParam(value = "limit", required = false, defaultValue="50") Integer limit, @Min(1)@Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema(allowableValues={  }, minimum="1"
 , defaultValue="1")) @Valid @RequestParam(value = "page", required = false, defaultValue="1") Integer page) {
         if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
             if (getAcceptHeader().get().contains("application/json")) {
                 try {
-                    return new ResponseEntity<>(getObjectMapper().get().readValue("{\n  \"sales_transaction\" : true,\n  \"documents\" : [ {\n    \"date\" : \"date\",\n    \"total\" : 5.962133916683182,\n    \"document_no\" : \"document_no\",\n    \"id\" : 1\n  }, {\n    \"date\" : \"date\",\n    \"total\" : 5.962133916683182,\n    \"document_no\" : \"document_no\",\n    \"id\" : 1\n  } ],\n  \"source_types\" : [ {\n    \"name\" : \"name\",\n    \"value\" : \"value\"\n  }, {\n    \"name\" : \"name\",\n    \"value\" : \"value\"\n  } ],\n  \"bpartner_id\" : 0,\n  \"warehouse_id\" : 6\n}", CreateFromSources.class), HttpStatus.NOT_IMPLEMENTED);
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("{\n  \"locator_error\" : \"locator_error\",\n  \"locator_required\" : true,\n  \"default_locator_id\" : 5,\n  \"locators\" : [ {\n    \"name\" : \"name\",\n    \"id\" : 5\n  }, {\n    \"name\" : \"name\",\n    \"id\" : 5\n  } ],\n  \"sales_transaction\" : true,\n  \"locator_warehouse_id\" : 1,\n  \"documents\" : [ {\n    \"date\" : \"date\",\n    \"total\" : 7.061401241503109,\n    \"document_no\" : \"document_no\",\n    \"id\" : 2\n  }, {\n    \"date\" : \"date\",\n    \"total\" : 7.061401241503109,\n    \"document_no\" : \"document_no\",\n    \"id\" : 2\n  } ],\n  \"source_types\" : [ {\n    \"name\" : \"name\",\n    \"value\" : \"value\"\n  }, {\n    \"name\" : \"name\",\n    \"value\" : \"value\"\n  } ],\n  \"bpartner_id\" : 0,\n  \"warehouse_id\" : 6\n}", CreateFromSources.class), HttpStatus.NOT_IMPLEMENTED);
                 } catch (IOException e) {
                     log.error("Couldn't serialize response for content type application/json", e);
                     return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
