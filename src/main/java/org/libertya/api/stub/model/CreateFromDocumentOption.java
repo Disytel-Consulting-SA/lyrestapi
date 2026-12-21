@@ -95,10 +95,10 @@ public class CreateFromDocumentOption   {
   }
 
   /**
-   * Get total
+   * Total del documento cuando corresponda; los remitos no poseen total monetario
    * @return total
    **/
-  @Schema(required = true, description = "")
+  @Schema(required = true, description = "Total del documento cuando corresponda; los remitos no poseen total monetario")
       @NotNull
 
     @Valid

@@ -60,7 +60,7 @@ public interface CreatefromApi {
         return getRequest().map(r -> r.getHeader("Accept"));
     }
 
-    @Operation(summary = "Incorporar líneas de un documento origen al remito", description = "Revalida la selección y las cantidades pendientes en el servidor y guarda cabecera, líneas y vínculos en una sola transacción. No completa el documento.", security = {
+    @Operation(summary = "Incorporar líneas de un documento origen al documento destino", description = "Revalida la selección y las cantidades pendientes en el servidor y guarda cabecera, líneas y vínculos en una sola transacción. No completa el documento.", security = {
         @SecurityRequirement(name = "jwtAuth")    }, tags={ "createfrom" })
     @ApiResponses(value = { 
         @ApiResponse(responseCode = "200", description = "Líneas incorporadas al documento destino", content = @Content(mediaType = "application/json", schema = @Schema(implementation = CreateFromResult.class))),
@@ -91,7 +91,7 @@ public interface CreatefromApi {
     }
 
 
-    @Operation(summary = "Líneas origen elegibles de Crear Desde", description = "Recupera líneas pendientes para un remito existente. En invoice-order se recuperan las líneas del pedido asociado a la factura. No modifica el destino.", security = {
+    @Operation(summary = "Líneas origen elegibles de Crear Desde", description = "Recupera líneas pendientes para una factura o un remito existente. En invoice-order se recuperan las líneas del pedido asociado a la factura. No modifica el destino.", security = {
         @SecurityRequirement(name = "jwtAuth")    }, tags={ "createfrom" })
     @ApiResponses(value = { 
         @ApiResponse(responseCode = "200", description = "Líneas elegibles, con cantidades en su unidad de medida", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = CreateFromLine.class)))),
@@ -104,7 +104,7 @@ public interface CreatefromApi {
     @RequestMapping(value = "/v1.0/createfrom/{tabId}/{recordId}/lines",
         produces = { "application/json" }, 
         method = RequestMethod.GET)
-    default ResponseEntity<List<CreateFromLine>> retrieveCreateFromLines(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("tabId") Integer tabId, @Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("recordId") Integer recordId, @NotNull @Parameter(in = ParameterIn.QUERY, description = "" ,required=true,schema=@Schema(allowableValues={ "order", "invoice-order", "invoice" }
+    default ResponseEntity<List<CreateFromLine>> retrieveCreateFromLines(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("tabId") Integer tabId, @Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("recordId") Integer recordId, @NotNull @Parameter(in = ParameterIn.QUERY, description = "" ,required=true,schema=@Schema(allowableValues={ "order", "invoice-order", "invoice", "shipment" }
 )) @Valid @RequestParam(value = "source", required = true) String source, @NotNull @Min(1)@Parameter(in = ParameterIn.QUERY, description = "" ,required=true,schema=@Schema(allowableValues={  }, minimum="1"
 )) @Valid @RequestParam(value = "sourceId", required = true) Integer sourceId) {
         if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
@@ -123,7 +123,7 @@ public interface CreatefromApi {
     }
 
 
-    @Operation(summary = "Configuración y documentos origen de Crear Desde", description = "Consulta de solo lectura para remitos. Sin source devuelve los tipos de origen elegibles; con source devuelve una página de documentos del socio comercial de la cabecera. No crea líneas.", security = {
+    @Operation(summary = "Configuración y documentos origen de Crear Desde", description = "Consulta de solo lectura para facturas y remitos. Sin source devuelve los tipos de origen elegibles; con source devuelve una página de documentos del socio comercial de la cabecera. No crea líneas.", security = {
         @SecurityRequirement(name = "jwtAuth")    }, tags={ "createfrom" })
     @ApiResponses(value = { 
         @ApiResponse(responseCode = "200", description = "Contexto y orígenes compatibles con el documento destino", content = @Content(mediaType = "application/json", schema = @Schema(implementation = CreateFromSources.class))),
@@ -136,8 +136,8 @@ public interface CreatefromApi {
     @RequestMapping(value = "/v1.0/createfrom/{tabId}/{recordId}",
         produces = { "application/json" }, 
         method = RequestMethod.GET)
-    default ResponseEntity<CreateFromSources> retrieveCreateFromSources(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("tabId") Integer tabId, @Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("recordId") Integer recordId, @Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema(allowableValues={ "order", "invoice-order", "invoice" }
-)) @Valid @RequestParam(value = "source", required = false) String source, @Min(1)@Parameter(in = ParameterIn.QUERY, description = "Documento seleccionado; permite resolver las ubicaciones del almacén efectivo." ,schema=@Schema(allowableValues={  }, minimum="1"
+    default ResponseEntity<CreateFromSources> retrieveCreateFromSources(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("tabId") Integer tabId, @Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("recordId") Integer recordId, @Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema(allowableValues={ "order", "invoice-order", "invoice", "shipment" }
+)) @Valid @RequestParam(value = "source", required = false) String source, @Min(1)@Parameter(in = ParameterIn.QUERY, description = "Documento seleccionado; permite resolver, cuando corresponda, las ubicaciones del almacén efectivo." ,schema=@Schema(allowableValues={  }, minimum="1"
 )) @Valid @RequestParam(value = "sourceId", required = false) Integer sourceId, @Parameter(in = ParameterIn.QUERY, description = "Búsqueda por número de documento" ,schema=@Schema()) @Valid @RequestParam(value = "search", required = false) String search, @Min(1) @Max(100) @Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema(allowableValues={  }, minimum="1", maximum="100"
 , defaultValue="50")) @Valid @RequestParam(value = "limit", required = false, defaultValue="50") Integer limit, @Min(1)@Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema(allowableValues={  }, minimum="1"
 , defaultValue="1")) @Valid @RequestParam(value = "page", required = false, defaultValue="1") Integer page) {

@@ -27,7 +27,9 @@ public class CreateFromRequest   {
     
     INVOICE_ORDER("invoice-order"),
     
-    INVOICE("invoice");
+    INVOICE("invoice"),
+    
+    SHIPMENT("shipment");
 
     private String value;
 

@@ -100,10 +100,10 @@ public class CreateFromSources   {
   }
 
   /**
-   * Get warehouseId
+   * Almacén de la cabecera, o cero si no corresponde
    * @return warehouseId
    **/
-  @Schema(required = true, description = "")
+  @Schema(required = true, description = "Almacén de la cabecera, o cero si no corresponde")
       @NotNull
 
     public Integer getWarehouseId() {
