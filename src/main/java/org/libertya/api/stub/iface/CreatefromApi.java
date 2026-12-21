@@ -5,6 +5,7 @@
  */
 package org.libertya.api.stub.iface;
 
+import org.libertya.api.stub.model.CreateFromLine;
 import org.libertya.api.stub.model.CreateFromSources;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
@@ -56,6 +57,38 @@ public interface CreatefromApi {
     default Optional<String> getAcceptHeader() {
         return getRequest().map(r -> r.getHeader("Accept"));
     }
+
+    @Operation(summary = "Líneas origen elegibles de Crear Desde", description = "Recupera líneas pendientes para un remito existente. En invoice-order se recuperan las líneas del pedido asociado a la factura. No modifica el destino.", security = {
+        @SecurityRequirement(name = "jwtAuth")    }, tags={ "createfrom" })
+    @ApiResponses(value = { 
+        @ApiResponse(responseCode = "200", description = "Líneas elegibles, con cantidades en su unidad de medida", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = CreateFromLine.class)))),
+        
+        @ApiResponse(responseCode = "403", description = "Sin autorización"),
+        
+        @ApiResponse(responseCode = "404", description = "Pestaña, registro o documento origen no disponible"),
+        
+        @ApiResponse(responseCode = "409", description = "Contexto o fuente inválidos") })
+    @RequestMapping(value = "/v1.0/createfrom/{tabId}/{recordId}/lines",
+        produces = { "application/json" }, 
+        method = RequestMethod.GET)
+    default ResponseEntity<List<CreateFromLine>> retrieveCreateFromLines(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("tabId") Integer tabId, @Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("recordId") Integer recordId, @NotNull @Parameter(in = ParameterIn.QUERY, description = "" ,required=true,schema=@Schema(allowableValues={ "order", "invoice-order", "invoice" }
+)) @Valid @RequestParam(value = "source", required = true) String source, @NotNull @Min(1)@Parameter(in = ParameterIn.QUERY, description = "" ,required=true,schema=@Schema(allowableValues={  }, minimum="1"
+)) @Valid @RequestParam(value = "sourceId", required = true) Integer sourceId) {
+        if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
+            if (getAcceptHeader().get().contains("application/json")) {
+                try {
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("[ {\n  \"item_code\" : \"item_code\",\n  \"uom\" : \"uom\",\n  \"instance_name\" : \"instance_name\",\n  \"quantity\" : 1.4658129805029452,\n  \"line_no\" : 6,\n  \"description\" : \"description\",\n  \"id\" : 0,\n  \"product_name\" : \"product_name\",\n  \"remaining_quantity\" : 5.962133916683182\n}, {\n  \"item_code\" : \"item_code\",\n  \"uom\" : \"uom\",\n  \"instance_name\" : \"instance_name\",\n  \"quantity\" : 1.4658129805029452,\n  \"line_no\" : 6,\n  \"description\" : \"description\",\n  \"id\" : 0,\n  \"product_name\" : \"product_name\",\n  \"remaining_quantity\" : 5.962133916683182\n} ]", List.class), HttpStatus.NOT_IMPLEMENTED);
+                } catch (IOException e) {
+                    log.error("Couldn't serialize response for content type application/json", e);
+                    return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+                }
+            }
+        } else {
+            log.warn("ObjectMapper or HttpServletRequest not configured in default CreatefromApi interface so no example is generated");
+        }
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+    }
+
 
     @Operation(summary = "Configuración y documentos origen de Crear Desde", description = "Consulta de solo lectura para remitos. Sin source devuelve los tipos de origen elegibles; con source devuelve una página de documentos del socio comercial de la cabecera. No crea líneas.", security = {
         @SecurityRequirement(name = "jwtAuth")    }, tags={ "createfrom" })
