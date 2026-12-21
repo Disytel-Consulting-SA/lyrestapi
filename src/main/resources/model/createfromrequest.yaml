@@ -1,0 +1,35 @@
+components:
+  schemas:
+    CreateFromRequest:
+      type: object
+      required: [source, source_id, line_ids]
+      properties:
+        source:
+          type: string
+          enum: [order, invoice-order, invoice]
+        source_id:
+          type: integer
+          minimum: 1
+        locator_id:
+          type: integer
+          minimum: 1
+          description: Ubicación requerida para remitos
+        line_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+    CreateFromResult:
+      type: object
+      required: [created_count, line_ids]
+      properties:
+        created_count:
+          type: integer
+          minimum: 0
+        line_ids:
+          type: array
+          description: Identidades de las líneas creadas en el documento destino
+          items:
+            type: integer

@@ -21,6 +21,12 @@ get:
         type: string
         enum: [order, invoice-order, invoice]
     - in: query
+      name: sourceId
+      description: Documento seleccionado; permite resolver las ubicaciones del almacén efectivo.
+      schema:
+        type: integer
+        minimum: 1
+    - in: query
       name: search
       schema:
         type: string
@@ -51,3 +57,39 @@ get:
       description: Pestaña o registro no disponible
     "409":
       description: Contexto o fuente inválidos
+post:
+  tags:
+    - createfrom
+  summary: Incorporar líneas de un documento origen al remito
+  description: Revalida la selección y las cantidades pendientes en el servidor y guarda cabecera, líneas y vínculos en una sola transacción. No completa el documento.
+  operationId: createFrom
+  parameters:
+    - in: path
+      name: tabId
+      required: true
+      schema:
+        type: integer
+    - in: path
+      name: recordId
+      required: true
+      schema:
+        type: integer
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: '../model/createfromrequest.yaml#/components/schemas/CreateFromRequest'
+  responses:
+    "200":
+      description: Líneas incorporadas al documento destino
+      content:
+        application/json:
+          schema:
+            $ref: '../model/createfromrequest.yaml#/components/schemas/CreateFromResult'
+    "403":
+      description: Sin autorización
+    "404":
+      description: Pestaña, registro o documento origen no disponible
+    "409":
+      description: Selección inválida o error al incorporar las líneas

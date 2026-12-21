@@ -10,6 +10,21 @@ components:
           type: integer
         warehouse_id:
           type: integer
+        locator_required:
+          type: boolean
+        locator_warehouse_id:
+          type: integer
+          description: Almacén efectivo para la ubicación después de aplicar la configuración del documento
+        default_locator_id:
+          type: integer
+          nullable: true
+        locators:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreateFromLocator'
+        locator_error:
+          type: string
+          description: Motivo por el cual no se pudieron recuperar ubicaciones
         source_types:
           type: array
           items:
@@ -40,3 +55,12 @@ components:
           type: string
         total:
           type: number
+
+    CreateFromLocator:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
