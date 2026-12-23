@@ -106,3 +106,27 @@ imputación, otros medios, monedas extranjeras y validación definitiva quedan p
 Validación funcional: OP y RC, agregar efectivo parcial, transferencia por saldo restante,
 quitar un medio, exceder el importe y volver a la selección; modificar deuda o cabecera
 reinicia la simulación. Verificar opciones de caja a fecha, cuenta y medio de cobro con Swing.
+
+
+## Ampliación: configuración de medios, créditos y anticipos
+
+`payment_options.available_types` enumera los tipos implementados permitidos para el
+contexto. Para RC se intersectan con los medios configurados por CORE en
+C_POSPaymentMedium (excluye TPV exclusivo, vigencia a fecha actual, moneda, organización,
+perfil y compañía); para OP se considera la restricción de tipo del perfil cuando existe.
+En ambas operaciones se excluyen crédito y anticipo al generar un nuevo adelanto.
+Se mantienen las claves originales de efectivo y transferencia y se agregan las opciones
+de fuentes y medios de cobro para credit y advance. En estos tipos se usa source_id;
+advance exige source_kind (payment para C_Payment, cash para C_CashLine).
+La consulta se limita a la entidad, organización seleccionada, moneda compañía y
+permisos de lectura, y aplica las validaciones SQL del modelo de CORE. Se utilizan
+MedioPagoCredito.validate y addPagoAdelantado, que devuelven medios en memoria; la
+simulación no reserva saldos ni emite documentos. El frontend resuelve editores
+registrados por tipo y permite modificar un medio sin quitarlo hasta que el nuevo
+preview sea aceptado. La validación de descuentos específicos y retenciones, límites
+de emisión, monedas extranjeras y concurrencia definitiva pertenece a etapas posteriores.
+
+Pruebas: RC con configuración exclusivamente TPV/exclusivamente RC/Ambos, tipos sin
+configuración, OP sin dependencia de la tabla, aplicar NC y pago/caja anticipados por
+importe parcial, exceso y duplicados, descartar edición, edición aceptada, eliminar,
+cambio de entidad/organización/condición, adelanto nuevo sin crédito ni anticipo.

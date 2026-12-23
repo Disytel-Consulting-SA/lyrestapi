@@ -2,7 +2,7 @@ post:
   summary: Consulta y recalcula la selección de comprobantes de OP/RC
   description: >
     Operación sin persistencia. Reconstruye VOrdenPagoModel o VOrdenCobroModel
-    con el contexto actual; no reserva numeración, no emite documentos y permite simular efectivo y transferencia en moneda de compañía si se informa
+    con el contexto actual; no reserva numeración, no emite documentos y permite simular efectivo, transferencia, notas de crédito y aplicación de anticipos en moneda de compañía si se informa
     payment_media. No calcula todavía retenciones ni emite documentos.
   tags: [oprc]
   operationId: previewOprcSelection
@@ -50,10 +50,15 @@ post:
                 opciones de pago. Sólo moneda de la compañía, sin persistencia.
               items:
                 type: object
-                required: [type, account_id, amount]
+                required: [type, amount]
+                anyOf:
+                  - required: [account_id]
+                  - required: [source_id]
                 properties:
-                  type: {type: string, enum: [cash, transfer]}
+                  type: {type: string, enum: [cash, transfer, credit, advance]}
                   account_id: {type: integer, description: C_Cash_ID o C_BankAccount_ID según tipo}
+                  source_id: {type: integer, description: C_Invoice_ID para credit o identificador del anticipo para advance}
+                  source_kind: {type: string, enum: [payment, cash], description: Obligatorio para advance; identifica C_Payment o C_CashLine}
                   payment_medium_id: {type: integer, description: C_POSPaymentMedium_ID requerido para RC}
                   amount: {type: number, exclusiveMinimum: true, minimum: 0}
                   reference: {type: string, maxLength: 255, description: Obligatorio para transferencia}
@@ -76,6 +81,10 @@ post:
                 type: object
                 description: Presente únicamente cuando se informa payment_media
                 properties:
+                  available_types:
+                    type: array
+                    description: Tipos implementados y habilitados según el modelo, contexto y perfil.
+                    items: {type: string, enum: [cash, transfer, credit, advance]}
                   cash_accounts:
                     type: array
                     items:
@@ -104,6 +113,44 @@ post:
                       properties:
                         id: {type: integer}
                         name: {type: string}
+                  credit_media:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                  advance_media:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                  credit_sources:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                        available: {type: number, description: Saldo disponible en moneda de compañía}
+                  advance_payment_sources:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                        available: {type: number, description: Saldo disponible en moneda de compañía}
+                  advance_cash_sources:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                        available: {type: number, description: Saldo disponible en moneda de compañía}
               rows:
                 type: array
                 items:
