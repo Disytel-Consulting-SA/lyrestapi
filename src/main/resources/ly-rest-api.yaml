@@ -23,6 +23,8 @@ components:
 paths:
   /v1.0/forms/options:
     $ref: ./paths/forms_options.yaml
+  /v1.0/oprc/forms/{formId}/options:
+    $ref: ./paths/oprc_options.yaml
   /v1.0/oprc/forms/{formId}/partners:
     $ref: ./paths/oprc_partners.yaml
   /v1.0/oprc/forms/{formId}/preview:

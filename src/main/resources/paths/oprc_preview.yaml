@@ -22,6 +22,13 @@ post:
             partner_id: {type: integer}
             date: {type: string, format: date}
             all_invoices: {type: boolean, default: true}
+            org_id: {type: integer, description: Organización activa autorizada de la compañía; por defecto la del token}
+            document_type_id: {type: integer, description: Tipo de documento admitido por CORE}
+            description: {type: string, maxLength: 2000}
+            payment_rule: {type: string, description: Condición disponible en el modelo CORE}
+            due_date: {type: string, format: date, description: Fecha de corte; en RC coincide con fecha de operación}
+            advance: {type: boolean, default: false}
+            advance_amount: {type: number, default: 0, description: Importe adelantado en moneda de la compañía}
             selections:
               type: array
               items:
@@ -30,10 +37,11 @@ post:
                 properties:
                   invoice_id: {type: integer}
                   schedule_id: {type: integer}
+                  company_currency: {type: boolean, default: false}
                   amount:
                     type: number
                     nullable: true
-                    description: Importe original del comprobante; null selecciona el saldo completo según CORE.
+                    description: Importe original o en moneda compañía según company_currency; null selecciona el saldo completo según CORE.
   responses:
     "200":
       description: Comprobantes pendientes e importes recalculados
@@ -57,6 +65,13 @@ post:
                     due_date: {type: string, format: date, nullable: true}
                     currency_id: {type: integer}
                     currency: {type: string}
+                    organization: {type: string}
+                    total_amount: {type: number, nullable: true}
+                    total_company_amount: {type: number, nullable: true}
+                    open_discount_company_amount: {type: number, nullable: true, description: Sólo OP}
+                    discount_company_amount: {type: number, nullable: true, description: Sólo RC}
+                    total_company_at_invoice: {type: number, nullable: true, description: Sólo RC}
+                    open_company_at_invoice: {type: number, nullable: true, description: Sólo RC}
                     open_amount: {type: number, nullable: true}
                     open_company_amount: {type: number, nullable: true}
                     amount: {type: number, nullable: true}

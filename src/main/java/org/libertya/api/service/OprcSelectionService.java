@@ -12,6 +12,9 @@ import org.openXpertya.apps.form.VOrdenCobroModel;
 import org.openXpertya.apps.form.VOrdenPagoModel;
 import org.openXpertya.model.MBPartner;
 import org.openXpertya.model.MInvoice;
+import org.openXpertya.model.MPreference;
+import org.openXpertya.util.Env;
+import org.openXpertya.util.ValueNamePair;
 import org.openXpertya.model.MRole;
 import org.openXpertya.model.M_Table;
 import org.openXpertya.util.DB;
@@ -39,12 +42,21 @@ public class OprcSelectionService {
         public Integer schedule_id;
         // null: seleccionar el total según CORE; importe explícito: moneda del comprobante.
         public BigDecimal amount;
+        // Si se informa, el importe está expresado en moneda de la compañía.
+        public Boolean company_currency;
     }
 
     public static class PreviewRequest {
         public Integer partner_id;
         public String date;
         public Boolean all_invoices;
+        public Integer org_id;
+        public Integer document_type_id;
+        public String description;
+        public String payment_rule;
+        public String due_date;
+        public Boolean advance;
+        public BigDecimal advance_amount;
         public List<Selection> selections;
     }
 
@@ -98,6 +110,113 @@ public class OprcSelectionService {
         return result;
     }
 
+    private List<Map<String, Object>> organizations(UserInfo info) throws AuthException, SQLException {
+        MRole role = role(info);
+        List<Map<String, Object>> result = new ArrayList<>();
+        String sql = "SELECT AD_Org_ID, Name FROM AD_Org WHERE AD_Client_ID=? AND IsActive='Y' AND AD_Org_ID>0 ORDER BY Name, AD_Org_ID";
+        try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
+            ps.setInt(1, info.getClientID());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int id = rs.getInt(1);
+                    if (!role.isOrgAccess(id, false)) continue;
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", id);
+                    item.put("name", rs.getString(2));
+                    result.add(item);
+                }
+            }
+        }
+        return result;
+    }
+
+    private int authorizedOrg(UserInfo info, Integer requested, List<Map<String, Object>> organizations) throws AuthException {
+        int id = requested == null ? info.getOrgID() : requested;
+        for (Map<String, Object> org : organizations)
+            if (id == (Integer) org.get("id")) return id;
+        throw new AuthException("Organización no autorizada para la compañía y perfil actuales");
+    }
+
+    private Properties orgContext(UserInfo info, int orgId) {
+        Properties ctx = new Properties();
+        ctx.putAll(info.getCtx());
+        Env.setContext(ctx, "#AD_Org_ID", orgId);
+        return ctx;
+    }
+
+    private List<Map<String, Object>> documentTypes(UserInfo info, VOrdenPagoModel model) throws SQLException, AuthException {
+        List<Map<String, Object>> result = new ArrayList<>();
+        MRole role = role(info);
+        M_Table table = M_Table.get(info.getCtx(), "C_DocType");
+        if (!role.isTableAccess(table.getAD_Table_ID(), true))
+            return result;
+        // La condición procede exclusivamente del modelo de CORE, no del request.
+        String sql = "SELECT C_DocType_ID, Name, DocTypeKey FROM C_DocType WHERE AD_Client_ID=? AND IsActive='Y' AND ("
+                + model.getDocumentTypeSqlValidation() + ") AND ("
+                + RecordAccessFilter.where(role, table, "C_DocType") + ") ORDER BY Name, C_DocType_ID";
+        try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
+            ps.setInt(1, info.getClientID());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", rs.getInt(1));
+                    item.put("name", rs.getString(2));
+                    item.put("key", rs.getString(3));
+                    result.add(item);
+                }
+            }
+        }
+        return result;
+    }
+
+    public Map<String, Object> options(UserInfo info, int formId, Integer requestedOrg) throws AuthException, SQLException {
+        boolean receipt = receipt(info, formId);
+        List<Map<String, Object>> orgs = organizations(info);
+        int orgId = authorizedOrg(info, requestedOrg, orgs);
+        try (ScopedCoreContext.Scope ignored = ScopedCoreContext.open(orgContext(info, orgId))) {
+            VOrdenPagoModel model = receipt ? new VOrdenCobroModel() : new VOrdenPagoModel();
+            try {
+                List<Map<String, Object>> rules = new ArrayList<>();
+                for (ValueNamePair rule : model.getPaymentRulesList()) {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("value", rule.getValue());
+                    item.put("name", rule.getName());
+                    rules.add(item);
+                }
+                List<Map<String, Object>> types = documentTypes(info, model);
+                String preferredType = MPreference.searchCustomPreferenceValue(
+                        VOrdenPagoModel.DOCTYPE_DEFAULT_VALUE_PREFERENCE_NAME, info.getClientID(), orgId,
+                        info.getUserID(), true);
+                Integer defaultType = null;
+                for (Map<String, Object> type : types) {
+                    if (preferredType != null && preferredType.equals(type.get("key"))) {
+                        defaultType = (Integer) type.get("id");
+                        break;
+                    }
+                }
+                if (defaultType == null && types.size() == 1) defaultType = (Integer) types.get(0).get("id");
+                Map<String, Object> result = new LinkedHashMap<>();
+                result.put("org_id", orgId);
+                result.put("organizations", orgs);
+                result.put("document_types", types);
+                result.put("default_document_type_id", defaultType);
+                result.put("payment_rules", rules);
+                result.put("default_payment_rule", model.getDefaultPaymentRule());
+                result.put("currency_id", model.C_Currency_ID);
+                result.put("currency", org.openXpertya.model.MCurrency.get(model.getCtx(), model.C_Currency_ID).getISO_Code());
+                result.put("independent_due_date", !receipt);
+                return result;
+            } finally {
+                model.dispose();
+            }
+        }
+    }
+
+    private boolean validAmount(BigDecimal amount) {
+        return amount != null && amount.signum() >= 0 && amount.precision() <= 20
+                && Math.abs((long) amount.scale()) <= 8;
+    }
+
     private static String key(int invoice, int schedule) {
         return invoice + ":" + schedule;
     }
@@ -107,25 +226,33 @@ public class OprcSelectionService {
         boolean receipt = receipt(info, formId);
         if (body == null || body.partner_id == null || body.partner_id <= 0 || body.date == null)
             throw new ModelException("Complete la entidad comercial y la fecha");
+        int orgId = authorizedOrg(info, body.org_id, organizations(info));
+        boolean advance = Boolean.TRUE.equals(body.advance);
+        BigDecimal advanceAmount = body.advance_amount == null ? BigDecimal.ZERO : body.advance_amount;
+        if (!validAmount(advanceAmount) || (body.description != null && body.description.length() > 2000))
+            throw new ModelException("Importe adelantado o descripción inválidos");
         final Timestamp date;
+        final Timestamp dueDate;
         try {
             date = Timestamp.valueOf(LocalDate.parse(body.date).atStartOfDay());
+            dueDate = body.due_date == null ? date : Timestamp.valueOf(LocalDate.parse(body.due_date).atStartOfDay());
         } catch (RuntimeException e) {
             throw new ModelException("Fecha inválida");
         }
+        if (receipt && !advance && Boolean.FALSE.equals(body.all_invoices) && !date.equals(dueDate))
+            throw new ModelException("En recibos de cliente, CORE utiliza la fecha de operación como fecha de corte");
         Map<String, Selection> pending = new HashMap<>();
         if (body.selections != null) {
             for (Selection selection : body.selections) {
                 if (selection == null || selection.invoice_id == null || selection.invoice_id <= 0
                         || selection.schedule_id == null || selection.schedule_id < 0
-                        || (selection.amount != null && (selection.amount.signum() < 0 || selection.amount.precision() > 20
-                        || Math.abs((long) selection.amount.scale()) > 8)))
+                        || (selection.amount != null && !validAmount(selection.amount)))
                     throw new ModelException("Selección de comprobante inválida");
                 if (pending.put(key(selection.invoice_id, selection.schedule_id), selection) != null)
                     throw new ModelException("Comprobante seleccionado más de una vez");
             }
         }
-        try (ScopedCoreContext.Scope ignored = ScopedCoreContext.open(info.getCtx())) {
+        try (ScopedCoreContext.Scope ignored = ScopedCoreContext.open(orgContext(info, orgId))) {
             MBPartner partner = new MBPartner(info.getCtx(), body.partner_id, null);
             if (partner.getID() != body.partner_id || !partner.isActive()
                     || partner.getAD_Client_ID() != info.getClientID()
@@ -136,10 +263,23 @@ public class OprcSelectionService {
             try {
                 model.setActualizarFacturasAuto(false);
                 model.setFechaOP(date);
-                model.setFechaTablaFacturas(date, !Boolean.FALSE.equals(body.all_invoices));
-                model.setPagoNormal(true, BigDecimal.ZERO);
-                model.setPaymentRule(model.getDefaultPaymentRule());
-                model.updateOrg(info.getOrgID());
+                model.setFechaTablaFacturas(dueDate, !Boolean.FALSE.equals(body.all_invoices));
+                model.setPagoNormal(!advance, advanceAmount);
+                String paymentRule = body.payment_rule == null ? model.getDefaultPaymentRule() : body.payment_rule;
+                boolean validRule = false;
+                for (ValueNamePair rule : model.getPaymentRulesList())
+                    if (rule.getValue().equals(paymentRule)) validRule = true;
+                if (!validRule) throw new ModelException("Condición de pago no disponible");
+                model.setPaymentRule(paymentRule);
+                if (body.document_type_id != null) {
+                    boolean validType = false;
+                    for (Map<String, Object> type : documentTypes(info, model))
+                        if (body.document_type_id.equals(type.get("id"))) validType = true;
+                    if (!validType) throw new ModelException("Tipo de documento no disponible");
+                    model.setDocumentType(body.document_type_id);
+                }
+                model.setDescription(body.description == null ? "" : body.description);
+                model.updateOrg(orgId);
                 model.updateBPartner(body.partner_id);
                 model.setActualizarFacturasAuto(true);
                 model.actualizarFacturas();
@@ -153,7 +293,7 @@ public class OprcSelectionService {
                     int scheduleId = scheduleValue == null ? 0 : ((Number) scheduleValue).intValue();
                     MInvoice invoice = new MInvoice(info.getCtx(), invoiceId, null);
                     if (invoice.getID() != invoiceId || invoice.getAD_Client_ID() != info.getClientID()
-                            || invoice.getAD_Org_ID() != info.getOrgID() || invoice.getC_BPartner_ID() != body.partner_id)
+                            || invoice.getAD_Org_ID() != orgId || invoice.getC_BPartner_ID() != body.partner_id)
                         throw new AuthException("CORE devolvió comprobantes fuera del contexto autorizado");
                     // No calcular un total de CORE sobre una grilla que contenga registros
                     // fuera del alcance del perfil: se rechaza la consulta completa.
@@ -165,6 +305,9 @@ public class OprcSelectionService {
                     if (selected != null) {
                         if (selected.amount == null) {
                             model.updatePayInvoice(true, i, false);
+                        } else if (Boolean.TRUE.equals(selected.company_currency)) {
+                            row.setManualAmtClientCurrency(selected.amount);
+                            model.actualizarPagarConPagarCurrency(i, row, currency, true);
                         } else {
                             row.setManualAmount(selected.amount);
                             model.actualizarPagarCurrencyConPagar(i, row, currency, true);
@@ -179,6 +322,18 @@ public class OprcSelectionService {
                     item.put("due_date", due == null ? null : due.toString().substring(0, Math.min(10, due.toString().length())));
                     item.put("currency_id", currency);
                     item.put("currency", org.openXpertya.model.MCurrency.get(info.getCtx(), currency).getISO_Code());
+                    item.put("organization", row.getItem(2));
+                    item.put("total_amount", row.getItem(model.m_facturasTableModel.getOpenAmtColIdx() - 1));
+                    item.put("total_company_amount", row.getItem(model.m_facturasTableModel.getOpenCurrentAmtColIdx() - 1));
+                    if (!receipt) {
+                        item.put("open_discount_company_amount", row.getItem(model.m_facturasTableModel.getOpenCurrentAmtColIdx() + 1));
+                    } else {
+                        VOrdenCobroModel.OpenInvoicesCustomerReceiptsTableModel receiptTable =
+                                (VOrdenCobroModel.OpenInvoicesCustomerReceiptsTableModel) model.m_facturasTableModel;
+                        item.put("discount_company_amount", row.getItem(receiptTable.getDescuentoColIdx()));
+                        item.put("total_company_at_invoice", row.getItem(receiptTable.getTotalCurrentAmtFecFactColIdx()));
+                        item.put("open_company_at_invoice", row.getItem(receiptTable.getOpenCurrentAmtFecFactColIdx()));
+                    }
                     item.put("open_amount", row.getItem(model.m_facturasTableModel.getOpenAmtColIdx()));
                     item.put("open_company_amount", row.getItem(model.m_facturasTableModel.getOpenCurrentAmtColIdx()));
                     item.put("amount", row.getManualAmount());

@@ -1,0 +1,55 @@
+get:
+  summary: Opciones de cabecera para órdenes de pago y recibos
+  description: >
+    Devuelve organizaciones activas autorizadas de la compañía del token,
+    tipos de documento y condiciones de pago del modelo de CORE. No reserva
+    numeración ni cambia el contexto global de la sesión.
+  tags: [oprc]
+  operationId: retrieveOprcOptions
+  parameters:
+    - in: path
+      name: formId
+      required: true
+      schema: {type: integer}
+    - in: query
+      name: orgId
+      schema: {type: integer}
+      description: Organización seleccionada; por defecto la del token
+  responses:
+    "200":
+      description: Opciones autorizadas
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              org_id: {type: integer}
+              organizations:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: integer}
+                    name: {type: string}
+              document_types:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: integer}
+                    name: {type: string}
+                    key: {type: string, nullable: true}
+              default_document_type_id: {type: integer, nullable: true}
+              payment_rules:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    value: {type: string}
+                    name: {type: string}
+              default_payment_rule: {type: string}
+              currency_id: {type: integer}
+              currency: {type: string}
+              independent_due_date: {type: boolean}
+    "403":
+      description: Formulario o contexto no autorizado
