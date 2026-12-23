@@ -1,0 +1,82 @@
+# PoC de los modelos de órdenes de pago y recibos de cliente
+
+## Alcance
+
+Primer paso de Libertya Dynamic UI para formularios especiales. Se prueba la
+reutilización headless de `VOrdenPagoModel` y `VOrdenCobroModel` desde LY REST API.
+No se modifica CORE, no se modifica el frontend y no se agregan endpoints ni
+se modifica el contrato existente de `/v1.0/allocations`.
+
+Se utiliza el OXP.jar instalado en `$OXP_HOME/lib`, al igual que el resto de la API.
+El análisis de código se realizó contra CORE dev `722b14de483a1731e77cf33360d33e2361e27cc1`.
+La PoC todavía requiere compilación y validación contra esa versión o una compatible;
+no se eleva el requisito de CORE para los endpoints productivos.
+
+## Cómo ejecutar
+
+Usar una base **de pruebas**, inicializada y compatible con CORE, y configurar
+la conexión y `TOKEN_SECRET` del backend de la manera habitual. Se requieren:
+
+- Un JWT contextual vigente (obtenido mediante el flujo existente de /token y
+  /token/context), firmado con la misma clave que utiliza el backend del test,
+  con compañía, organización concreta (>0) y perfil autorizado.
+- Una entidad comercial proveedora y una cliente con comprobantes pendientes
+  en esa organización, en moneda de la compañía y condición de pago por defecto
+  del modelo (cuenta corriente). El perfil debe poder leer la entidad y los
+  comprobantes.
+- Las dependencias de CORE normales del backend en `OXP_HOME`.
+
+Desde el repositorio de la API (bash):
+
+```bash
+export OPRC_POC=true
+export OPRC_POC_SUPPLIER_ID=ID_PROVEEDOR
+export OPRC_POC_CUSTOMER_ID=ID_CLIENTE
+read -rs -p 'JWT contextual: ' OPRC_POC_TOKEN; echo
+export OPRC_POC_TOKEN
+
+./gradlew test --tests 'org.libertya.api.OprcModelIntegrationTests'
+
+unset OPRC_POC_TOKEN OPRC_POC
+```
+
+Sustituir los identificadores simbólicos por los reales. El token puede incluir
+o no el prefijo Bearer. No guardarlo en el repositorio ni compartirlo en logs.
+Para ejecutar sólo una variante, indicar el método en `--tests`:
+`ordenPagoRecuperaYSeleccionaComprobantePendiente` o
+`reciboClienteRecuperaYSeleccionaComprobantePendiente`.
+La clase se omite en ejecuciones habituales mientras OPRC_POC no sea true.
+
+## Qué valida
+
+- JWT real mediante JWTUtils, rol seleccionado y contexto CORE por request
+  mediante ScopedCoreContext, restaurado al terminar.
+- Instanciación de ambos modelos y moneda propia de la compañía.
+- Recuperación de facturas/cuotas mediante actualizarFacturas, con organización,
+  fecha actual y condición de pago del modelo. El test valida compañía,
+  organización, entidad comercial y controles de lectura de ClientOrgAuth
+  antes de presentar los resultados de cada fila.
+- Selección y deselección de una fila en moneda de la compañía mediante
+  updatePayInvoice. Se comprueba el total calculado por el modelo y se registra
+  el saldo restante para comparar con Swing.
+- Ausencia de transacción de emisión y de un ID de asignación creado por el modelo.
+
+Los detalles se encuentran en el informe de Gradle
+`build/reports/tests/test/index.html` (salida estándar de cada test).
+Comparar con Swing, con la misma entidad, organización, fecha, condición
+de pago y fila seleccionada: documentos, cuotas, moneda, saldo e importe
+seleccionado. Si CORE devuelve una grilla vacía, revisar también su log:
+actualizarFacturas captura internamente errores de consulta.
+
+## Exclusiones
+
+No se llama a doPreProcesar, doPostProcesar, getDocumentNo, generateLines o
+mostrarInforme. No hay creación de comprobantes ni reserva de numeración
+en el código de esta prueba. No se prueba todavía la segunda pestaña ni la
+emisión definitiva. La prueba se limita a datos existentes y no constituye
+una garantía transaccional de la futura emisión ni de equivalencia con Swing.
+
+El futuro adaptador deberá aplicar permisos de AD_Form, restricciones de
+registro y controles específicos de cada vista, además de tratar las
+retenciones, descuentos, secuencias y transacciones. Se definirá su contrato
+después de validar esta prueba.
