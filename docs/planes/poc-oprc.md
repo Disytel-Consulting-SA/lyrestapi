@@ -90,3 +90,19 @@ La prueba automatizada permanece opcional. Se incorpora el contrato aditivo `/v1
 `GET /v1.0/oprc/forms/{formId}/options` descubre las organizaciones autorizadas, los tipos de documento según `getDocumentTypeSqlValidation()` y condiciones de pago según `getPaymentRulesList()`. El preview acepta opcionalmente organización, tipo, descripción, condición, fecha de corte, anticipos y edición de importes en moneda compañía. La organización se aplica en un alcance local de CORE, sin modificar el token. Los callers anteriores conservan los valores por defecto. No se solicita numeración. La fecha de corte independiente está disponible en OP; RC conserva el comportamiento de CORE (fecha de operación). Los descuentos, importes a fecha de factura y totales proceden de las filas del modelo; casuísticas de agrupación en RC y tasa propia quedan para validación específica. Emisión y medios de pago siguen pendientes.
 
 La búsqueda de entidades comerciales admite `page` (por defecto 1; 50 filas ordenadas por nombre e ID). Las opciones de tipo de documento exponen `next_document_no` como vista previa de la secuencia, a partir de sus valores persistidos, sin reserva ni incremento; el número definitivo se asignará al emitir a través de CORE. No se utiliza `nextDocumentNo()` ni `MSequence.getDocumentNo()` en GET.
+
+
+## Segunda pestaña: efectivo y transferencia (simulación)
+
+El mismo POST preview acepta opcionalmente `payment_media` (lista completa, no incremental).
+Sin dicha propiedad, no cambia el comportamiento ni la estructura de respuesta anterior.
+Una lista vacía recupera las cajas abiertas a fecha de operación y cuentas bancarias disponibles;
+se acota a moneda de compañía, organización seleccionada (o registros compartidos autorizados),
+permisos de tabla y registro. Para RC se reutiliza además `getPaymentMediums` y el esquema de
+descuento actual. Cada solicitud reconstruye la selección y aplica los medios mediante
+`addMedioPago`; los importes, descuentos y saldo se obtienen de CORE. No se crea ninguna
+asignación ni se ejecuta el procesamiento/emisión de documentos. Retenciones, árbol de
+imputación, otros medios, monedas extranjeras y validación definitiva quedan pendientes.
+Validación funcional: OP y RC, agregar efectivo parcial, transferencia por saldo restante,
+quitar un medio, exceder el importe y volver a la selección; modificar deuda o cabecera
+reinicia la simulación. Verificar opciones de caja a fecha, cuenta y medio de cobro con Swing.

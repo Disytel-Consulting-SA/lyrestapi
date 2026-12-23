@@ -13,6 +13,7 @@ import org.openXpertya.apps.form.VOrdenPagoModel;
 import org.openXpertya.model.MBPartner;
 import org.openXpertya.model.MInvoice;
 import org.openXpertya.model.MPreference;
+import org.openXpertya.model.MPOSPaymentMedium;
 import org.openXpertya.model.MDocType;
 import org.openXpertya.model.MSequence;
 import org.openXpertya.util.Ini;
@@ -31,7 +32,7 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.*;
 
-/** Primera etapa de OP/RC: selección de deuda, sin transacciones ni emisión. */
+/** Simulación de OP/RC: deuda y medios de pago, sin persistencia ni emisión. */
 @Service
 @RequiredArgsConstructor
 public class OprcSelectionService {
@@ -49,6 +50,15 @@ public class OprcSelectionService {
         public Boolean company_currency;
     }
 
+    public static class PaymentMedium {
+        public String type;
+        public Integer account_id;
+        public Integer payment_medium_id;
+        public BigDecimal amount;
+        public String reference;
+        public String date;
+    }
+
     public static class PreviewRequest {
         public Integer partner_id;
         public String date;
@@ -61,6 +71,8 @@ public class OprcSelectionService {
         public Boolean advance;
         public BigDecimal advance_amount;
         public List<Selection> selections;
+        // null conserva la respuesta de la primera etapa; [] inicia la simulación de medios.
+        public List<PaymentMedium> payment_media;
     }
 
     private MRole role(UserInfo info) throws AuthException {
@@ -247,6 +259,132 @@ public class OprcSelectionService {
         return invoice + ":" + schedule;
     }
 
+    private List<Map<String, Object>> paymentAccounts(UserInfo info, int orgId, VOrdenPagoModel model,
+            Timestamp date, boolean cash) throws SQLException, AuthException {
+        MRole role = role(info);
+        String tableName = cash ? "C_Cash" : "C_BankAccount";
+        M_Table table = M_Table.get(info.getCtx(), tableName);
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (!role.isTableAccess(table.getAD_Table_ID(), true) || !role.isClientAccess(info.getClientID(), false)) return result;
+        String validation = cash ? model.getEfectivoLibroCajaSqlValidation()
+                : model.getTransfCtaBancariaSqlValidation();
+        validation = validation.replace("@Date@", date.toLocalDateTime().toLocalDate().toString())
+                .replace("@C_Currency_ID@", Integer.toString(model.C_Currency_ID));
+        String label = cash ? "Name" : "AccountNo";
+        String sql = "SELECT " + tableName + "_ID, " + label + " FROM " + tableName
+                + " WHERE AD_Client_ID=? AND AD_Org_ID IN (" + (role.isOrgAccess(0, false) ? "0, " : "") + "?) AND IsActive='Y' AND (" + validation
+                + ") AND (" + RecordAccessFilter.where(role, table, tableName) + ")"
+                + (cash ? " AND EXISTS (SELECT 1 FROM C_CashBook cb WHERE cb.C_CashBook_ID=C_Cash.C_CashBook_ID"
+                        + " AND cb.IsActive='Y' AND cb.C_Currency_ID=?)" : "")
+                + " ORDER BY " + label + ", " + tableName + "_ID";
+        try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
+            ps.setInt(1, info.getClientID());
+            ps.setInt(2, orgId);
+            if (cash) ps.setInt(3, model.C_Currency_ID);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", rs.getInt(1));
+                    item.put("name", rs.getString(2));
+                    result.add(item);
+                }
+            }
+        }
+        return result;
+    }
+
+    private List<MPOSPaymentMedium> receiptMedia(UserInfo info, int orgId, VOrdenPagoModel model, boolean cash)
+            throws AuthException {
+        if (!(model instanceof VOrdenCobroModel)) return Collections.emptyList();
+        List<MPOSPaymentMedium> available = ((VOrdenCobroModel) model).getPaymentMediums(
+                cash ? MPOSPaymentMedium.TENDERTYPE_Cash : MPOSPaymentMedium.TENDERTYPE_DirectDeposit,
+                model.C_Currency_ID);
+        List<MPOSPaymentMedium> authorized = new ArrayList<>();
+        if (available != null) for (MPOSPaymentMedium medium : available) {
+            if (!medium.isActive() || medium.getAD_Client_ID() != info.getClientID()
+                    || (medium.getAD_Org_ID() != 0 && medium.getAD_Org_ID() != orgId)) continue;
+            try {
+                ClientOrgAuth.validate(info, medium);
+                authorized.add(medium);
+            } catch (AuthException ignored) {
+                // No ofrecer registros fuera del alcance del perfil.
+            }
+        }
+        return authorized;
+    }
+
+    private List<Map<String, Object>> mediumOptions(List<MPOSPaymentMedium> media) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (MPOSPaymentMedium medium : media) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", medium.getID());
+            item.put("name", medium.getName());
+            result.add(item);
+        }
+        return result;
+    }
+
+    private void previewPayments(UserInfo info, int orgId, Timestamp date, VOrdenPagoModel model,
+            List<PaymentMedium> media, Map<String, Object> result)
+            throws AuthException, SQLException, ModelException {
+        if (media.size() > 100) throw new ModelException("Demasiados medios de pago");
+        if (!media.isEmpty() && model.getSumaTotalPagarFacturas().signum() <= 0)
+            throw new ModelException("Seleccione un importe a pagar o cobrar");
+        boolean receipt = model instanceof VOrdenCobroModel;
+        List<Map<String, Object>> cash = paymentAccounts(info, orgId, model, date, true);
+        List<Map<String, Object>> banks = paymentAccounts(info, orgId, model, date, false);
+        List<MPOSPaymentMedium> cashMedia = receiptMedia(info, orgId, model, true);
+        List<MPOSPaymentMedium> bankMedia = receiptMedia(info, orgId, model, false);
+        for (PaymentMedium item : media) {
+            if (item == null || (!"cash".equals(item.type) && !"transfer".equals(item.type))
+                    || item.account_id == null || !validAmount(item.amount) || item.amount.signum() <= 0)
+                throw new ModelException("Medio de pago o importe inválido");
+            boolean isCash = "cash".equals(item.type);
+            List<Map<String, Object>> accounts = isCash ? cash : banks;
+            if (accounts.stream().noneMatch(a -> item.account_id.equals(a.get("id"))))
+                throw new ModelException("Caja o cuenta bancaria no disponible");
+            VOrdenPagoModel.MedioPago payment;
+            if (isCash) {
+                VOrdenPagoModel.MedioPagoEfectivo value = model.getNuevoMedioPagoEfectivo();
+                value.libroCaja_ID = item.account_id;
+                value.importe = item.amount;
+                payment = value;
+            } else {
+                VOrdenPagoModel.MedioPagoTransferencia value = model.getNuevoMedioPagoTransferencia();
+                if (item.reference == null || item.reference.trim().isEmpty() || item.reference.length() > 255)
+                    throw new ModelException("Complete el número de transferencia");
+                try {
+                    value.fechaTransf = Timestamp.valueOf(LocalDate.parse(item.date).atStartOfDay());
+                } catch (RuntimeException e) {
+                    throw new ModelException("Fecha de transferencia inválida");
+                }
+                value.C_BankAccount_ID = item.account_id;
+                value.nroTransf = item.reference.trim();
+                value.importe = item.amount;
+                payment = value;
+            }
+            payment.setMonedaOriginalID(model.C_Currency_ID);
+            if (receipt) {
+                MPOSPaymentMedium medium = (isCash ? cashMedia : bankMedia).stream()
+                        .filter(m -> Integer.valueOf(m.getID()).equals(item.payment_medium_id))
+                        .findFirst().orElse(null);
+                if (medium == null) throw new ModelException("Seleccione un medio de cobro configurado");
+                payment.setPaymentMedium(medium);
+                payment.setDiscountSchemaToApply(((VOrdenCobroModel) model).getCurrentGeneralDiscount());
+            }
+            model.addMedioPago(payment);
+        }
+        Map<String, Object> options = new LinkedHashMap<>();
+        options.put("cash_accounts", cash);
+        options.put("bank_accounts", banks);
+        options.put("cash_media", mediumOptions(cashMedia));
+        options.put("transfer_media", mediumOptions(bankMedia));
+        result.put("payment_options", options);
+        result.put("payment_total", model.getSumaMediosPago());
+        result.put("payment_balance", model.getSaldoMediosPago());
+        if (receipt) result.put("payment_discounts", ((VOrdenCobroModel) model).getSumaDescuentos());
+    }
+
     public Map<String, Object> preview(UserInfo info, int formId, PreviewRequest body)
             throws AuthException, SQLException, ModelException {
         boolean receipt = receipt(info, formId);
@@ -370,6 +508,7 @@ public class OprcSelectionService {
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("currency_id", model.C_Currency_ID);
                 result.put("currency", org.openXpertya.model.MCurrency.get(info.getCtx(), model.C_Currency_ID).getISO_Code());
+                if (body.payment_media != null) previewPayments(info, orgId, date, model, body.payment_media, result);
                 result.put("total", model.getSumaTotalPagarFacturas());
                 result.put("rows", rows);
                 return result;

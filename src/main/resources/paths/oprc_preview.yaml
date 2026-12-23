@@ -2,8 +2,8 @@ post:
   summary: Consulta y recalcula la selección de comprobantes de OP/RC
   description: >
     Operación sin persistencia. Reconstruye VOrdenPagoModel o VOrdenCobroModel
-    con el contexto actual; no reserva numeración, no emite documentos y no
-    calcula todavía los medios de pago ni las retenciones.
+    con el contexto actual; no reserva numeración, no emite documentos y permite simular efectivo y transferencia en moneda de compañía si se informa
+    payment_media. No calcula todavía retenciones ni emite documentos.
   tags: [oprc]
   operationId: previewOprcSelection
   parameters:
@@ -42,6 +42,22 @@ post:
                     type: number
                     nullable: true
                     description: Importe original o en moneda compañía según company_currency; null selecciona el saldo completo según CORE.
+            payment_media:
+              type: array
+              maxItems: 100
+              description: >
+                Omitir para conservar la consulta original; enviar [] para recuperar las
+                opciones de pago. Sólo moneda de la compañía, sin persistencia.
+              items:
+                type: object
+                required: [type, account_id, amount]
+                properties:
+                  type: {type: string, enum: [cash, transfer]}
+                  account_id: {type: integer, description: C_Cash_ID o C_BankAccount_ID según tipo}
+                  payment_medium_id: {type: integer, description: C_POSPaymentMedium_ID requerido para RC}
+                  amount: {type: number, exclusiveMinimum: true, minimum: 0}
+                  reference: {type: string, maxLength: 255, description: Obligatorio para transferencia}
+                  date: {type: string, format: date, description: Obligatoria para transferencia}
   responses:
     "200":
       description: Comprobantes pendientes e importes recalculados
@@ -53,6 +69,41 @@ post:
               currency_id: {type: integer}
               currency: {type: string}
               total: {type: number}
+              payment_total: {type: number, description: Suma de medios calculada por CORE}
+              payment_balance: {type: number, description: Saldo provisorio según CORE sin retenciones}
+              payment_discounts: {type: number, description: Sólo RC}
+              payment_options:
+                type: object
+                description: Presente únicamente cuando se informa payment_media
+                properties:
+                  cash_accounts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                  bank_accounts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                  cash_media:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                  transfer_media:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
               rows:
                 type: array
                 items:
