@@ -150,3 +150,17 @@ sola vez; se impide reutilizar el mismo C_Payment como cheque y anticipo.
 No se ejecuta actualizarChequera, ni se emite ni se cambia el estado de un cheque.
 La cartera se filtra localmente en el frontend; una búsqueda paginada de carteras
 muy grandes y validación final transaccional se pueden abordar después.
+
+
+## Pendiente de refinamiento posterior al circuito completo OP/RC
+
+- [ ] Incorporar Zoom (navegación a la ventana de mantenimiento de la referencia)
+  en los campos de los formularios especiales, comenzando por Chequera
+  (C_BankAccountDoc). Facilitar la consulta/creación de la referencia desde la
+  propia OP/RC, evitando abrir manualmente otra ventana y manteniendo el borrador
+  de la operación. Revisar la reutilización del mecanismo de Zoom existente del
+  frontend dinámico, respetar permisos y contexto y actualizar las opciones al
+  regresar. Generalizar a cuentas bancarias, entidades comerciales y demás
+  referencias donde corresponda. Se posterga hasta validar la funcionalidad
+  general y la emisión definitiva de OP/RC (prueba funcional de cheques OK,
+  23/12/2026).
