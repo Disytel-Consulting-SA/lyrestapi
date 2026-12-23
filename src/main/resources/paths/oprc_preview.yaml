@@ -2,7 +2,7 @@ post:
   summary: Consulta y recalcula la selección de comprobantes de OP/RC
   description: >
     Operación sin persistencia. Reconstruye VOrdenPagoModel o VOrdenCobroModel
-    con el contexto actual; no reserva numeración, no emite documentos y permite simular efectivo, transferencia, notas de crédito, aplicación de anticipos y cheques en moneda de compañía si se informa
+    con el contexto actual; no reserva numeración, no emite documentos y permite simular efectivo, transferencia, notas de crédito, aplicación de anticipos, cheques y tarjetas de crédito (RC) en moneda de compañía si se informa
     payment_media. No calcula todavía retenciones ni emite documentos.
   tags: [oprc]
   operationId: previewOprcSelection
@@ -54,19 +54,24 @@ post:
                 anyOf:
                   - required: [account_id]
                   - required: [source_id]
+                  - required: [plan_id]
                 properties:
-                  type: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check]}
+                  type: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check, card]}
                   account_id: {type: integer, description: C_Cash_ID, C_BankAccount_ID o C_BankAccountDoc_ID según tipo y circuito}
                   source_id: {type: integer, description: C_Invoice_ID para credit, identificador del anticipo para advance o C_Payment_ID para third_party_check}
                   source_kind: {type: string, enum: [payment, cash], description: Obligatorio para advance; identifica C_Payment o C_CashLine}
                   payment_medium_id: {type: integer, description: C_POSPaymentMedium_ID requerido para RC}
                   amount: {type: number, exclusiveMinimum: true, minimum: 0}
-                  reference: {type: string, maxLength: 255, description: Obligatorio para transferencia y cheque manual; máximo 20 caracteres para cheque, numeración automática sin reserva}
+                  reference: {type: string, maxLength: 255, description: Obligatorio para transferencia y cheque manual; máximo 20 caracteres para cheque, numeración automática sin reserva; cupón opcional de hasta 30 caracteres para tarjeta}
                   date: {type: string, format: date, description: Fecha de transferencia o emisión de cheque}
                   due_date: {type: string, format: date, description: Vencimiento de cheque}
                   payee: {type: string, maxLength: 60}
                   bank_name: {type: string, maxLength: 255}
                   bank_id: {type: integer, description: Banco normalizado para RC}
+                  plan_id: {type: integer, description: Plan vigente de la entidad financiera del medio de tarjeta (RC)}
+                  card_bank_code: {type: string, description: Banco de la referencia CORE para tarjeta}
+                  card_last4: {type: string, pattern: '^(?:[0-9]{4})?$', description: Sólo los últimos cuatro dígitos opcionales}
+                  coupon_batch: {type: string, maxLength: 30, description: Lote del cupón de tarjeta}
                   drawer_tax_id: {type: string, maxLength: 255}
                   description: {type: string, maxLength: 255}
   responses:
@@ -90,7 +95,7 @@ post:
                   available_types:
                     type: array
                     description: Tipos implementados y habilitados según el modelo, contexto y perfil.
-                    items: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check]}
+                    items: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check, card]}
                   cash_accounts:
                     type: array
                     items:
@@ -187,6 +192,33 @@ post:
                         bank_id: {type: integer}
                         bank_name: {type: string, nullable: true}
                         check_deadline: {type: string, nullable: true}
+                  card_media:
+                    type: array
+                    description: Medios de tarjeta autorizados configurados para RC
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                        financial_entity_id: {type: integer}
+                        financial_entity_name: {type: string}
+                        bank_code: {type: string, nullable: true}
+                        plans:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id: {type: integer}
+                              name: {type: string}
+                              installments: {type: integer}
+                              has_discount: {type: boolean}
+                  card_banks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        value: {type: string}
+                        name: {type: string}
                   third_party_check_sources:
                     type: array
                     items:

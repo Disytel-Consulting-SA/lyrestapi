@@ -14,6 +14,11 @@ import org.openXpertya.model.MBPartner;
 import org.openXpertya.model.MInvoice;
 import org.openXpertya.model.MPreference;
 import org.openXpertya.model.MPOSPaymentMedium;
+import org.openXpertya.model.MEntidadFinanciera;
+import org.openXpertya.model.MEntidadFinancieraPlan;
+import org.openXpertya.model.MDiscountSchema;
+import org.openXpertya.model.MRefList;
+import org.openXpertya.model.PO;
 import org.openXpertya.model.MDocType;
 import org.openXpertya.model.MSequence;
 import org.openXpertya.util.Ini;
@@ -26,6 +31,7 @@ import org.openXpertya.util.DB;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -65,6 +71,10 @@ public class OprcSelectionService {
         public String bank_name;
         public Integer bank_id;
         public String drawer_tax_id;
+        public Integer plan_id;
+        public String card_bank_code;
+        public String card_last4;
+        public String coupon_batch;
         public String description;
     }
 
@@ -339,7 +349,8 @@ public class OprcSelectionService {
         CREDIT("credit", MPOSPaymentMedium.TENDERTYPE_CreditNote, X_AD_Role.PAYMENTMEDIUM_Credito, true),
         ADVANCE("advance", MPOSPaymentMedium.TENDERTYPE_AdvanceReceipt, X_AD_Role.PAYMENTMEDIUM_PagoAdelantado, true),
         CHECK("check", MPOSPaymentMedium.TENDERTYPE_Check, X_AD_Role.PAYMENTMEDIUM_Cheque, false),
-        THIRD_PARTY_CHECK("third_party_check", null, X_AD_Role.PAYMENTMEDIUM_ChequeDeTerceros, false);
+        THIRD_PARTY_CHECK("third_party_check", null, X_AD_Role.PAYMENTMEDIUM_ChequeDeTerceros, false),
+        CARD("card", MPOSPaymentMedium.TENDERTYPE_CreditCard, null, false);
 
         final String key, tenderType, roleType;
         final boolean normalOnly;
@@ -629,6 +640,103 @@ public class OprcSelectionService {
         model.addMedioPago(value);
     }
 
+    private static class CardCatalog {
+        final List<Map<String, Object>> media = new ArrayList<>();
+        final List<Map<String, Object>> banks = new ArrayList<>();
+        final Map<Integer, MPOSPaymentMedium> configured = new HashMap<>();
+        final Map<Integer, Map<Integer, MEntidadFinancieraPlan>> plans = new HashMap<>();
+        final Set<String> bankCodes = new HashSet<>();
+    }
+
+    private boolean cardRecordAuthorized(UserInfo info, int orgId, PO record) {
+        if (record.getID() <= 0 || !record.isActive() || record.getAD_Client_ID() != info.getClientID()
+                || (record.getAD_Org_ID() != 0 && record.getAD_Org_ID() != orgId)) return false;
+        try {
+            ClientOrgAuth.validate(info, record);
+            return true;
+        } catch (AuthException ignored) {
+            return false;
+        }
+    }
+
+    private CardCatalog cardCatalog(UserInfo info, int orgId, VOrdenCobroModel model,
+            List<MPOSPaymentMedium> configurations) {
+        CardCatalog catalog = new CardCatalog();
+        ValueNamePair[] bankList = MRefList.getList(MPOSPaymentMedium.BANK_AD_Reference_ID, false);
+        if (bankList != null) for (ValueNamePair bank : bankList) {
+            Map<String, Object> option = new LinkedHashMap<>();
+            option.put("value", bank.getValue());
+            option.put("name", bank.getName());
+            catalog.banks.add(option);
+            catalog.bankCodes.add(bank.getValue());
+        }
+        for (MPOSPaymentMedium medium : configurations) {
+            int entityId = medium.getM_EntidadFinanciera_ID();
+            if (entityId <= 0) continue;
+            MEntidadFinanciera entity = new MEntidadFinanciera(model.getCtx(), entityId, null);
+            if (!cardRecordAuthorized(info, orgId, entity)) continue;
+            Map<Integer, MEntidadFinancieraPlan> allowed = new LinkedHashMap<>();
+            List<Map<String, Object>> planOptions = new ArrayList<>();
+            List<MEntidadFinancieraPlan> available = model.getPlans(entityId);
+            if (available != null) for (MEntidadFinancieraPlan plan : available) {
+                if (plan.getM_EntidadFinanciera_ID() != entityId || plan.getCuotasPago() <= 0
+                        || !cardRecordAuthorized(info, orgId, plan)) continue;
+                Map<String, Object> option = new LinkedHashMap<>();
+                option.put("id", plan.getID());
+                option.put("name", plan.getName());
+                option.put("installments", plan.getCuotasPago());
+                MDiscountSchema schema = model.getDiscountFrom(plan);
+                option.put("has_discount", schema != null);
+                planOptions.add(option);
+                allowed.put(plan.getID(), plan);
+            }
+            Map<String, Object> option = new LinkedHashMap<>();
+            option.put("id", medium.getID());
+            option.put("name", medium.getName());
+            option.put("financial_entity_id", entityId);
+            option.put("financial_entity_name", entity.getName());
+            option.put("bank_code", medium.getBank());
+            option.put("plans", planOptions);
+            catalog.media.add(option);
+            catalog.configured.put(medium.getID(), medium);
+            catalog.plans.put(medium.getID(), allowed);
+        }
+        return catalog;
+    }
+
+    private void simulateCard(VOrdenCobroModel model, CardCatalog catalog, PaymentMedium item)
+            throws ModelException {
+        MPOSPaymentMedium medium = catalog.configured.get(item.payment_medium_id);
+        if (medium == null) throw new ModelException("Medio de cobro con tarjeta no disponible");
+        MEntidadFinancieraPlan plan = catalog.plans.get(medium.getID()).get(item.plan_id);
+        if (plan == null) throw new ModelException("Plan de tarjeta no disponible");
+        String bank = boundedText(item.card_bank_code, 255, "Banco");
+        String fixedBank = medium.getBank();
+        if (fixedBank != null && !fixedBank.trim().isEmpty()) {
+            if (!bank.isEmpty() && !fixedBank.equals(bank)) throw new ModelException("Banco no habilitado para el medio");
+            bank = fixedBank;
+        }
+        if (!catalog.bankCodes.contains(bank) || bank.isEmpty()) throw new ModelException("Seleccione un banco válido");
+        String last4 = boundedText(item.card_last4, 4, "Últimos cuatro dígitos");
+        if (!last4.isEmpty() && !last4.matches("[0-9]{4}"))
+            throw new ModelException("Indique únicamente los últimos cuatro dígitos de la tarjeta");
+        String coupon = boundedText(item.reference, 30, "Cupón");
+        String batch = boundedText(item.coupon_batch, 30, "Lote");
+        int installments = plan.getCuotasPago();
+        BigDecimal installmentAmount = item.amount.divide(BigDecimal.valueOf(installments), 10, RoundingMode.HALF_UP);
+        MDiscountSchema previous = model.getCurrentGeneralDiscount();
+        try {
+            MDiscountSchema schema = model.getDiscountFrom(plan);
+            model.updateGeneralDiscount(schema != null && model.isPaymentMediumDiscountApplicable(schema.getDiscountContextType()) ? schema : null);
+            model.addCreditCard(medium, plan, last4, coupon, item.amount, bank, installments, installmentAmount,
+                    null, null, model.C_Currency_ID, batch);
+        } catch (Exception e) {
+            throw new ModelException("No se pudo simular el cobro con tarjeta");
+        } finally {
+            model.updateGeneralDiscount(previous);
+        }
+    }
+
     private void previewPayments(UserInfo info, int orgId, Timestamp date, VOrdenPagoModel model,
             List<PaymentMedium> media, Map<String, Object> result)
             throws AuthException, SQLException, ModelException {
@@ -641,6 +749,7 @@ public class OprcSelectionService {
         Map<String, PaymentKind> enabled = new LinkedHashMap<>();
         for (PaymentKind kind : PaymentKind.values()) {
             if (receipt && kind == PaymentKind.THIRD_PARTY_CHECK) continue;
+            if (!receipt && kind == PaymentKind.CARD) continue;
             List<MPOSPaymentMedium> configured = receiptMedia(info, orgId, model, kind.tenderType);
             configurations.put(kind, configured);
             if (kind.normalOnly && !model.isNormalPayment()) continue;
@@ -663,6 +772,10 @@ public class OprcSelectionService {
                 ? checkBanks(info, orgId) : Collections.emptyList();
         List<Map<String, Object>> thirdChecks = enabled.containsKey("third_party_check")
                 ? thirdPartyChecks(info, orgId, model) : Collections.emptyList();
+        CardCatalog cards = receipt && enabled.containsKey("card")
+                ? cardCatalog(info, orgId, (VOrdenCobroModel) model, configurations.get(PaymentKind.CARD))
+                : new CardCatalog();
+        if (cards.media.isEmpty()) enabled.remove("card");
         Map<Integer, Integer> nextCheckNumbers = new HashMap<>();
         Set<String> usedCheckNumbers = new HashSet<>();
         Set<Integer> usedPayments = new HashSet<>();
@@ -719,6 +832,10 @@ public class OprcSelectionService {
                             configurations.get(kind), nextCheckNumbers, usedCheckNumbers);
                     continue;
                 }
+                case CARD: {
+                    simulateCard((VOrdenCobroModel) model, cards, item);
+                    continue; // CORE ya incorpora la tarjeta.
+                }
                 case THIRD_PARTY_CHECK: {
                     requireOption(thirdChecks, item.source_id, "Cheque de tercero no disponible");
                     BigDecimal amount = model.getPaymentAmt(item.source_id);
@@ -774,6 +891,10 @@ public class OprcSelectionService {
         options.put("check_banks", checkBanks);
         options.put("check_media", receipt ? checkMediaOptions((VOrdenCobroModel) model, configurations.get(PaymentKind.CHECK)) : Collections.emptyList());
         options.put("third_party_check_sources", thirdChecks);
+        if (receipt) {
+            options.put("card_media", cards.media);
+            options.put("card_banks", cards.banks);
+        }
         result.put("payment_options", options);
         result.put("payment_total", model.getSumaMediosPago());
         result.put("payment_balance", model.getSaldoMediosPago());

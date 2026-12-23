@@ -164,3 +164,20 @@ muy grandes y validación final transaccional se pueden abordar después.
   referencias donde corresponda. Se posterga hasta validar la funcionalidad
   general y la emisión definitiva de OP/RC (prueba funcional de cheques OK,
   23/12/2026).
+
+
+## Tarjetas de crédito (RC)
+
+Se incorpora `card` únicamente en RC, con medio de cobro C_POSPaymentMedium vigente,
+entidad financiera y planes devueltos por VOrdenCobroModel.getPlans (vigencia de CORE),
+filtrados por compañía, organización y permisos de registro. Banco fijo del medio
+si existe o selección de la referencia de bancos de CORE. El número de cuotas
+proviene de CuotasPago; el importe por cuota se deriva en el modelo y no se acepta
+como entrada. Se invoca addCreditCard una sola vez, con el descuento del plan si
+CORE lo admite en el contexto. El editor permite cupón, lote y últimos cuatro
+dígitos opcionales; no se procesa la tarjeta ni se captura el número completo.
+El importe del cupón se ingresa manualmente si existe un esquema de descuento,
+pendiente de incorporar sugerencia de saldo ajustado a cada medio por CORE.
+Sin emisión ni persistencia. Validar RC con medio y plan vigentes, banco fijo y
+variable, cuotas, agregar/editar/eliminar, descuento/recargo y ausencia de tarjeta en OP.
+La emisión futura debe verificar cómo se representa el identificador parcial de tarjeta.
