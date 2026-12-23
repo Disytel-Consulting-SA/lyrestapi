@@ -1,0 +1,54 @@
+package org.libertya.api.controller;
+
+import lombok.RequiredArgsConstructor;
+import org.libertya.api.exception.AuthException;
+import org.libertya.api.exception.ModelException;
+import org.libertya.api.security.JWTUtils;
+import org.libertya.api.service.OprcSelectionService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import javax.servlet.http.HttpServletRequest;
+import java.sql.SQLException;
+import java.util.Collections;
+
+@RestController
+@RequiredArgsConstructor
+public class OprcController {
+    private final OprcSelectionService service;
+    private final JWTUtils jwt;
+    private final HttpServletRequest request;
+
+    @GetMapping("/v1.0/oprc/forms")
+    public ResponseEntity<?> forms(@RequestParam(required = false) String language) throws SQLException {
+        try {
+            return ResponseEntity.ok(service.forms(jwt.infoOf(request), language));
+        } catch (AuthException e) {
+            return forbidden(e);
+        }
+    }
+
+    @GetMapping("/v1.0/oprc/forms/{formId}/partners")
+    public ResponseEntity<?> partners(@PathVariable int formId, @RequestParam(required = false) String search) throws SQLException {
+        try {
+            return ResponseEntity.ok(service.partners(jwt.infoOf(request), formId, search));
+        } catch (AuthException e) {
+            return forbidden(e);
+        }
+    }
+
+    @PostMapping("/v1.0/oprc/forms/{formId}/preview")
+    public ResponseEntity<?> preview(@PathVariable int formId, @RequestBody OprcSelectionService.PreviewRequest body) throws SQLException {
+        try {
+            return ResponseEntity.ok(service.preview(jwt.infoOf(request), formId, body));
+        } catch (AuthException e) {
+            return forbidden(e);
+        } catch (ModelException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Collections.singletonMap("message", e.getMessage()));
+        }
+    }
+
+    private ResponseEntity<?> forbidden(AuthException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Collections.singletonMap("message", e.getMessage()));
+    }
+}

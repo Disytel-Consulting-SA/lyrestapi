@@ -21,6 +21,12 @@ components:
 
 
 paths:
+  /v1.0/oprc/forms:
+    $ref: ./paths/oprc_forms.yaml
+  /v1.0/oprc/forms/{formId}/partners:
+    $ref: ./paths/oprc_partners.yaml
+  /v1.0/oprc/forms/{formId}/preview:
+    $ref: ./paths/oprc_preview.yaml
   /token/options:
     $ref: ./paths/token_options.yaml
 # operative end-points

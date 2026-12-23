@@ -1,0 +1,27 @@
+get:
+  summary: Busca proveedores o clientes del formulario OP/RC autorizado
+  tags: [oprc]
+  operationId: retrieveOprcPartners
+  parameters:
+    - in: path
+      name: formId
+      required: true
+      schema: {type: integer}
+    - in: query
+      name: search
+      schema: {type: string}
+  responses:
+    "200":
+      description: Hasta 50 entidades activas por nombre o código
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              type: object
+              properties:
+                id: {type: integer}
+                value: {type: string}
+                name: {type: string}
+    "403":
+      description: Formulario, contexto o tabla no autorizados

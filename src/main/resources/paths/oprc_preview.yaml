@@ -1,0 +1,67 @@
+post:
+  summary: Consulta y recalcula la selección de comprobantes de OP/RC
+  description: >
+    Operación sin persistencia. Reconstruye VOrdenPagoModel o VOrdenCobroModel
+    con el contexto actual; no reserva numeración, no emite documentos y no
+    calcula todavía los medios de pago ni las retenciones.
+  tags: [oprc]
+  operationId: previewOprcSelection
+  parameters:
+    - in: path
+      name: formId
+      required: true
+      schema: {type: integer}
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          required: [partner_id, date]
+          properties:
+            partner_id: {type: integer}
+            date: {type: string, format: date}
+            all_invoices: {type: boolean, default: true}
+            selections:
+              type: array
+              items:
+                type: object
+                required: [invoice_id, schedule_id]
+                properties:
+                  invoice_id: {type: integer}
+                  schedule_id: {type: integer}
+                  amount:
+                    type: number
+                    nullable: true
+                    description: Importe original del comprobante; null selecciona el saldo completo según CORE.
+  responses:
+    "200":
+      description: Comprobantes pendientes e importes recalculados
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              currency_id: {type: integer}
+              currency: {type: string}
+              total: {type: number}
+              rows:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    invoice_id: {type: integer}
+                    schedule_id: {type: integer}
+                    document_no: {type: string}
+                    date_invoiced: {type: string, format: date, nullable: true}
+                    due_date: {type: string, format: date, nullable: true}
+                    currency_id: {type: integer}
+                    currency: {type: string}
+                    open_amount: {type: number, nullable: true}
+                    open_company_amount: {type: number, nullable: true}
+                    amount: {type: number, nullable: true}
+                    company_amount: {type: number, nullable: true}
+    "403":
+      description: Formulario o contexto no autorizado
+    "409":
+      description: Selección inválida o comprobantes ya no disponibles

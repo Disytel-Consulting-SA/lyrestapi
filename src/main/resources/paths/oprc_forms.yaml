@@ -1,0 +1,26 @@
+get:
+  summary: Formularios OP y RC accesibles en el menú del perfil contextual
+  tags: [oprc]
+  operationId: retrieveOprcForms
+  parameters:
+    - in: query
+      name: language
+      schema: {type: string, default: es_AR}
+  responses:
+    "200":
+      description: Formularios autorizados
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              type: object
+              properties:
+                ad_menu_id: {type: integer}
+                target_id: {type: integer, description: AD_Form_ID}
+                name: {type: string}
+                type: {type: string, enum: [form]}
+                mode: {type: string, enum: [payment, receipt]}
+                read_only: {type: boolean}
+    "403":
+      description: Token sin perfil contextual
