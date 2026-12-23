@@ -2,7 +2,7 @@ post:
   summary: Consulta y recalcula la selección de comprobantes de OP/RC
   description: >
     Operación sin persistencia. Reconstruye VOrdenPagoModel o VOrdenCobroModel
-    con el contexto actual; no reserva numeración, no emite documentos y permite simular efectivo, transferencia, notas de crédito y aplicación de anticipos en moneda de compañía si se informa
+    con el contexto actual; no reserva numeración, no emite documentos y permite simular efectivo, transferencia, notas de crédito, aplicación de anticipos y cheques en moneda de compañía si se informa
     payment_media. No calcula todavía retenciones ni emite documentos.
   tags: [oprc]
   operationId: previewOprcSelection
@@ -55,14 +55,20 @@ post:
                   - required: [account_id]
                   - required: [source_id]
                 properties:
-                  type: {type: string, enum: [cash, transfer, credit, advance]}
-                  account_id: {type: integer, description: C_Cash_ID o C_BankAccount_ID según tipo}
-                  source_id: {type: integer, description: C_Invoice_ID para credit o identificador del anticipo para advance}
+                  type: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check]}
+                  account_id: {type: integer, description: C_Cash_ID, C_BankAccount_ID o C_BankAccountDoc_ID según tipo y circuito}
+                  source_id: {type: integer, description: C_Invoice_ID para credit, identificador del anticipo para advance o C_Payment_ID para third_party_check}
                   source_kind: {type: string, enum: [payment, cash], description: Obligatorio para advance; identifica C_Payment o C_CashLine}
                   payment_medium_id: {type: integer, description: C_POSPaymentMedium_ID requerido para RC}
                   amount: {type: number, exclusiveMinimum: true, minimum: 0}
-                  reference: {type: string, maxLength: 255, description: Obligatorio para transferencia}
-                  date: {type: string, format: date, description: Obligatoria para transferencia}
+                  reference: {type: string, maxLength: 255, description: Obligatorio para transferencia y cheque manual; máximo 20 caracteres para cheque, numeración automática sin reserva}
+                  date: {type: string, format: date, description: Fecha de transferencia o emisión de cheque}
+                  due_date: {type: string, format: date, description: Vencimiento de cheque}
+                  payee: {type: string, maxLength: 60}
+                  bank_name: {type: string, maxLength: 255}
+                  bank_id: {type: integer, description: Banco normalizado para RC}
+                  drawer_tax_id: {type: string, maxLength: 255}
+                  description: {type: string, maxLength: 255}
   responses:
     "200":
       description: Comprobantes pendientes e importes recalculados
@@ -84,7 +90,7 @@ post:
                   available_types:
                     type: array
                     description: Tipos implementados y habilitados según el modelo, contexto y perfil.
-                    items: {type: string, enum: [cash, transfer, credit, advance]}
+                    items: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check]}
                   cash_accounts:
                     type: array
                     items:
@@ -151,6 +157,45 @@ post:
                         id: {type: integer}
                         name: {type: string}
                         available: {type: number, description: Saldo disponible en moneda de compañía}
+                  check_accounts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                        next_number: {type: integer, description: Próximo número provisorio para OP}
+                        manual_number: {type: boolean}
+                        start_number: {type: integer}
+                        end_number: {type: integer}
+                  check_banks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                  check_media:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                        normalized_bank: {type: boolean}
+                        mandatory_bank: {type: boolean}
+                        bank_id: {type: integer}
+                        bank_name: {type: string, nullable: true}
+                        check_deadline: {type: string, nullable: true}
+                  third_party_check_sources:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                        account_id: {type: integer}
+                        available: {type: number, description: Importe completo del cheque}
               rows:
                 type: array
                 items:

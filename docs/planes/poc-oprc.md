@@ -130,3 +130,23 @@ Pruebas: RC con configuración exclusivamente TPV/exclusivamente RC/Ambos, tipos
 configuración, OP sin dependencia de la tabla, aplicar NC y pago/caja anticipados por
 importe parcial, exceso y duplicados, descartar edición, edición aceptada, eliminar,
 cambio de entidad/organización/condición, adelanto nuevo sin crédito ni anticipo.
+
+
+## Cheques
+
+Se agregan los tipos check (OP/RC) y third_party_check (sólo OP).
+En OP se recuperan chequeras mediante getChequeChequeraSqlValidation, respetando
+asignación de usuario, cuenta, perfil, organización y moneda. Se valida el rango
+y los días mínimos de la preferencia OP_MinCheckDays. CurrentNext es sólo una
+referencia; la simulación avanza un contador local por chequera, sin guardar ni
+reservar números. Los talones manuales alfanuméricos conservan el criterio de CORE.
+En RC se recuperan cuentas de cheques en cartera y medios de cobro tipo cheque,
+incluyendo banco obligatorio, normalizado o fijo y días máximos; se usa
+VOrdenCobroModel.addCheck para incorporar el medio y validar el vencimiento.
+Para OP con cheque de tercero se aplica la condición de CORE sobre cartera y
+estado del pago, restricciones de registro y moneda, y se exige el importe completo
+(como el campo de sólo lectura de Swing). addChequeTercero incorpora el medio una
+sola vez; se impide reutilizar el mismo C_Payment como cheque y anticipo.
+No se ejecuta actualizarChequera, ni se emite ni se cambia el estado de un cheque.
+La cartera se filtra localmente en el frontend; una búsqueda paginada de carteras
+muy grandes y validación final transaccional se pueden abordar después.

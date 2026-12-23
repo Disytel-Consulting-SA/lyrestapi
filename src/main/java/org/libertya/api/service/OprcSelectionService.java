@@ -60,6 +60,12 @@ public class OprcSelectionService {
         public BigDecimal amount;
         public String reference;
         public String date;
+        public String due_date;
+        public String payee;
+        public String bank_name;
+        public Integer bank_id;
+        public String drawer_tax_id;
+        public String description;
     }
 
     public static class PreviewRequest {
@@ -331,7 +337,9 @@ public class OprcSelectionService {
         CASH("cash", MPOSPaymentMedium.TENDERTYPE_Cash, X_AD_Role.PAYMENTMEDIUM_Efectivo, false),
         TRANSFER("transfer", MPOSPaymentMedium.TENDERTYPE_DirectDeposit, X_AD_Role.PAYMENTMEDIUM_TransferenciaBancaria, false),
         CREDIT("credit", MPOSPaymentMedium.TENDERTYPE_CreditNote, X_AD_Role.PAYMENTMEDIUM_Credito, true),
-        ADVANCE("advance", MPOSPaymentMedium.TENDERTYPE_AdvanceReceipt, X_AD_Role.PAYMENTMEDIUM_PagoAdelantado, true);
+        ADVANCE("advance", MPOSPaymentMedium.TENDERTYPE_AdvanceReceipt, X_AD_Role.PAYMENTMEDIUM_PagoAdelantado, true),
+        CHECK("check", MPOSPaymentMedium.TENDERTYPE_Check, X_AD_Role.PAYMENTMEDIUM_Cheque, false),
+        THIRD_PARTY_CHECK("third_party_check", null, X_AD_Role.PAYMENTMEDIUM_ChequeDeTerceros, false);
 
         final String key, tenderType, roleType;
         final boolean normalOnly;
@@ -402,6 +410,225 @@ public class OprcSelectionService {
             throw new ModelException(message);
     }
 
+    /** Cuentas de cheque en cartera para RC; chequeras autorizadas para OP. */
+    private List<Map<String, Object>> checkAccounts(UserInfo info, int orgId, VOrdenPagoModel model, boolean receipt)
+            throws AuthException, SQLException {
+        MRole role = role(info);
+        String name = receipt ? "C_BankAccount" : "C_BankAccountDoc";
+        M_Table table = M_Table.get(info.getCtx(), name);
+        M_Table bankTable = M_Table.get(info.getCtx(), "C_BankAccount");
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (!role.isTableAccess(table.getAD_Table_ID(), true) ||
+                !role.isTableAccess(bankTable.getAD_Table_ID(), true) || !role.isClientAccess(info.getClientID(), false)) return result;
+        String orgs = role.isOrgAccess(0, false) ? "0," + orgId : Integer.toString(orgId);
+        String validation = model.getChequeChequeraSqlValidation()
+                .replace("@C_Currency_ID@", Integer.toString(model.C_Currency_ID))
+                .replace("@#AD_User_ID@", Integer.toString(info.getUserID()));
+        String sql = "SELECT " + name + "_ID, " + (receipt ? "AccountNo" : "Name, CurrentNext, AllowManualCheckNo, StartNo, EndNo")
+                + " FROM " + name + " WHERE AD_Client_ID=? AND AD_Org_ID IN (" + orgs + ") AND IsActive='Y'"
+                + " AND (" + validation + ") AND (" + RecordAccessFilter.where(role, table, name) + ")";
+        if (!receipt) sql += " AND EXISTS (SELECT 1 FROM C_BankAccount WHERE C_BankAccount_ID=C_BankAccountDoc.C_BankAccount_ID"
+                + " AND AD_Client_ID=C_BankAccountDoc.AD_Client_ID AND AD_Org_ID IN (" + orgs + ") AND IsActive='Y'"
+                + " AND (" + RecordAccessFilter.where(role, bankTable, "C_BankAccount") + "))";
+        sql += " ORDER BY " + name + "_ID";
+        try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
+            ps.setInt(1, info.getClientID());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", rs.getInt(1));
+                    item.put("name", rs.getString(2));
+                    if (!receipt) {
+                        item.put("next_number", rs.getInt(3));
+                        item.put("manual_number", "Y".equals(rs.getString(4)));
+                        item.put("start_number", rs.getInt(5));
+                        item.put("end_number", rs.getInt(6));
+                    }
+                    result.add(item);
+                }
+            }
+        }
+        return result;
+    }
+
+    private List<Map<String, Object>> checkBanks(UserInfo info, int orgId) throws AuthException, SQLException {
+        MRole role = role(info);
+        M_Table table = M_Table.get(info.getCtx(), "C_Bank");
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (!role.isTableAccess(table.getAD_Table_ID(), true) || !role.isClientAccess(info.getClientID(), false)) return result;
+        String sql = "SELECT C_Bank_ID, Name FROM C_Bank WHERE IsActive='Y' AND AD_Client_ID IN ("
+                + (role.isClientAccess(0, false) ? "0," : "") + "?) AND AD_Org_ID IN ("
+                + (role.isOrgAccess(0, false) ? "0," : "") + "?) AND ("
+                + RecordAccessFilter.where(role, table, "C_Bank") + ") ORDER BY Name, C_Bank_ID";
+        try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
+            ps.setInt(1, info.getClientID());
+            ps.setInt(2, orgId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", rs.getInt(1));
+                    item.put("name", rs.getString(2));
+                    result.add(item);
+                }
+            }
+        }
+        return result;
+    }
+
+    private List<Map<String, Object>> thirdPartyChecks(UserInfo info, int orgId, VOrdenPagoModel model)
+            throws AuthException, SQLException {
+        MRole role = role(info);
+        M_Table table = M_Table.get(info.getCtx(), "C_Payment");
+        M_Table bank = M_Table.get(info.getCtx(), "C_BankAccount");
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (!role.isTableAccess(table.getAD_Table_ID(), true) || !role.isTableAccess(bank.getAD_Table_ID(), true) || !role.isClientAccess(info.getClientID(), false))
+            return result;
+        String validation = model.getChequeTerceroSqlValidation()
+                .replace("@C_BankAccount_ID@", "0")
+                .replace("@C_Currency_ID@", Integer.toString(model.C_Currency_ID));
+        String bankValidation = model.getChequeTerceroCuentaSqlValidation()
+                .replace("@C_Currency_ID@", Integer.toString(model.C_Currency_ID));
+        String sql = "SELECT C_Payment_ID, DocumentNo, CheckNo, PayAmt, C_BankAccount_ID FROM C_Payment"
+                + " WHERE AD_Client_ID=? AND AD_Org_ID=? AND IsActive='Y' AND (" + validation + ")"
+                + " AND (" + RecordAccessFilter.where(role, table, "C_Payment") + ")"
+                + " AND EXISTS (SELECT 1 FROM C_BankAccount WHERE C_BankAccount_ID=C_Payment.C_BankAccount_ID"
+                + " AND AD_Client_ID=C_Payment.AD_Client_ID AND AD_Org_ID IN ("
+                + (role.isOrgAccess(0, false) ? "0," : "") + orgId + ") AND IsActive='Y' AND (" + bankValidation
+                + ") AND (" + RecordAccessFilter.where(role, bank, "C_BankAccount") + "))"
+                + " ORDER BY DocumentNo, C_Payment_ID";
+        try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
+            ps.setInt(1, info.getClientID());
+            ps.setInt(2, orgId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    BigDecimal amount = rs.getBigDecimal(4);
+                    if (amount == null || amount.signum() <= 0) continue;
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", rs.getInt(1));
+                    item.put("name", rs.getString(2) + " — Cheque " + Objects.toString(rs.getString(3), ""));
+                    item.put("available", amount);
+                    item.put("account_id", rs.getInt(5));
+                    result.add(item);
+                }
+            }
+        }
+        return result;
+    }
+
+    private List<Map<String, Object>> checkMediaOptions(VOrdenCobroModel model, List<MPOSPaymentMedium> media) {
+        List<Map<String, Object>> result = mediumOptions(media);
+        for (int i = 0; i < media.size(); i++) {
+            MPOSPaymentMedium medium = media.get(i);
+            Map<String, Object> item = result.get(i);
+            item.put("normalized_bank", medium.isNormalizedBank());
+            item.put("mandatory_bank", medium.isMandatoryBank());
+            item.put("bank_id", medium.getC_Bank_ID());
+            item.put("bank_name", medium.getBank() == null ? null : model.getBankName(medium.getBank()));
+            item.put("check_deadline", medium.getCheckDeadLine());
+        }
+        return result;
+    }
+
+    private String boundedText(String value, int max, String field) throws ModelException {
+        String text = value == null ? "" : value.trim();
+        if (text.length() > max) throw new ModelException(field + ": longitud inválida");
+        return text;
+    }
+
+    private Timestamp checkDate(String date) throws ModelException {
+        try {
+            return Timestamp.valueOf(LocalDate.parse(date).atStartOfDay());
+        } catch (RuntimeException e) {
+            throw new ModelException("Fecha de emisión o vencimiento del cheque inválida");
+        }
+    }
+
+    private Map<String, Object> option(List<Map<String, Object>> list, Integer id, String message) throws ModelException {
+        for (Map<String, Object> item : list)
+            if (id != null && id.equals(item.get("id"))) return item;
+        throw new ModelException(message);
+    }
+
+    private void simulateCheck(UserInfo info, int orgId, VOrdenPagoModel model, boolean receipt, PaymentMedium item,
+            List<Map<String, Object>> accounts, List<Map<String, Object>> banks,
+            List<MPOSPaymentMedium> configurations, Map<Integer, Integer> nextNumbers, Set<String> usedNumbers)
+            throws ModelException {
+        Map<String, Object> account = option(accounts, item.account_id, "Chequera o cuenta de cheques no disponible");
+        Timestamp issued = checkDate(item.date);
+        Timestamp due = checkDate(item.due_date);
+        if (due.before(issued)) throw new ModelException("El vencimiento no puede ser anterior a la emisión");
+        String reference = boundedText(item.reference, 20, "Número de cheque");
+        String payee = boundedText(item.payee, 60, "A la orden");
+        String bankName = boundedText(item.bank_name, 255, "Banco");
+        String taxId = boundedText(item.drawer_tax_id, 255, "CUIT librador");
+        String description = boundedText(item.description, 255, "Descripción");
+        if (receipt) {
+            MPOSPaymentMedium medium = configurations.stream()
+                    .filter(m -> Integer.valueOf(m.getID()).equals(item.payment_medium_id)).findFirst().orElse(null);
+            if (medium == null) throw new ModelException("Seleccione un medio de cobro configurado");
+            Integer bankId = null;
+            VOrdenCobroModel receiptModel = (VOrdenCobroModel) model;
+            if (medium.isNormalizedBank()) {
+                bankId = medium.getC_Bank_ID() > 0 ? Integer.valueOf(medium.getC_Bank_ID()) : item.bank_id;
+                bankName = bankId == null ? "" : (String) option(banks, bankId, "Banco no disponible").get("name");
+            } else if (medium.getBank() != null && !medium.getBank().trim().isEmpty()) {
+                bankName = receiptModel.getBankName(medium.getBank());
+            }
+            if (medium.isMandatoryBank() && (bankName == null || bankName.trim().isEmpty()))
+                throw new ModelException("Seleccione o complete el banco del cheque");
+            if (reference.isEmpty()) throw new ModelException("Complete el número de cheque");
+            try {
+                receiptModel.addCheck(medium, item.account_id, reference, item.amount, issued, due,
+                        payee, bankName, taxId, description, 0, 0, model.C_Currency_ID, bankId);
+            } catch (Exception e) {
+                throw new ModelException("Cheque inválido: " + org.openXpertya.util.Msg.parseTranslation(model.getCtx(),
+                        e.getMessage() == null ? "Verifique la configuración del medio" : e.getMessage()));
+            }
+            return; // addCheck ya incorpora el medio.
+        }
+
+        String preference = MPreference.searchCustomPreferenceValue(VOrdenPagoModel.MIN_CHECK_DIFF_DAYS_PREFERENCE_NAME,
+                info.getClientID(), orgId, info.getUserID(), true);
+        if (preference != null && !preference.trim().isEmpty()) {
+            int minDays;
+            try { minDays = Integer.parseInt(preference.trim()); }
+            catch (NumberFormatException e) { throw new ModelException("Preferencia de días mínimos de cheque inválida"); }
+            if (org.openXpertya.util.TimeUtil.getDiffDays(issued, due) < minDays)
+                throw new ModelException("El cheque requiere al menos " + minDays + " días entre emisión y vencimiento");
+        }
+        int next = nextNumbers.getOrDefault(item.account_id, (Integer) account.get("next_number"));
+        if (!Boolean.TRUE.equals(account.get("manual_number"))) reference = Integer.toString(next);
+        if (reference.isEmpty()) throw new ModelException("Complete el número de cheque");
+        try {
+            int number = Integer.parseInt(reference);
+            int first = (Integer) account.get("start_number");
+            int last = (Integer) account.get("end_number");
+            if (number < first || (last > 0 && number > last))
+                throw new ModelException("Número de cheque fuera del rango de la chequera");
+            if (number == Integer.MAX_VALUE) throw new ModelException("Numeración de chequera agotada");
+            nextNumbers.put(item.account_id, number + 1);
+            // Los ceros a la izquierda no convierten un número en otro cheque.
+            if (!usedNumbers.add(item.account_id + ":" + number)) throw new ModelException("Cheque repetido");
+        } catch (NumberFormatException e) {
+            // Swing permite talones manuales alfanuméricos; no avanzan numeración.
+            if (!Boolean.TRUE.equals(account.get("manual_number")) ||
+                    !usedNumbers.add(item.account_id + ":" + reference))
+                throw new ModelException("Número de cheque inválido o repetido");
+        }
+        VOrdenPagoModel.MedioPagoCheque value = model.getNuevoMedioPagoCheque();
+        value.chequera_ID = item.account_id;
+        value.nroCheque = reference;
+        value.importe = item.amount;
+        value.fechaEm = issued;
+        value.fechaPago = due;
+        value.aLaOrden = payee;
+        value.banco = bankName;
+        value.cuitLibrador = taxId;
+        value.descripcion = description;
+        value.setMonedaOriginalID(model.C_Currency_ID);
+        model.addMedioPago(value);
+    }
+
     private void previewPayments(UserInfo info, int orgId, Timestamp date, VOrdenPagoModel model,
             List<PaymentMedium> media, Map<String, Object> result)
             throws AuthException, SQLException, ModelException {
@@ -413,6 +640,7 @@ public class OprcSelectionService {
         Map<PaymentKind, List<MPOSPaymentMedium>> configurations = new EnumMap<>(PaymentKind.class);
         Map<String, PaymentKind> enabled = new LinkedHashMap<>();
         for (PaymentKind kind : PaymentKind.values()) {
+            if (receipt && kind == PaymentKind.THIRD_PARTY_CHECK) continue;
             List<MPOSPaymentMedium> configured = receiptMedia(info, orgId, model, kind.tenderType);
             configurations.put(kind, configured);
             if (kind.normalOnly && !model.isNormalPayment()) continue;
@@ -428,6 +656,16 @@ public class OprcSelectionService {
                 ? creditSources(info, orgId, model, CreditSource.PAYMENT) : Collections.emptyList();
         List<Map<String, Object>> cashAdvances = enabled.containsKey("advance")
                 ? creditSources(info, orgId, model, CreditSource.CASH) : Collections.emptyList();
+
+        List<Map<String, Object>> checks = enabled.containsKey("check")
+                ? checkAccounts(info, orgId, model, receipt) : Collections.emptyList();
+        List<Map<String, Object>> checkBanks = receipt && enabled.containsKey("check")
+                ? checkBanks(info, orgId) : Collections.emptyList();
+        List<Map<String, Object>> thirdChecks = enabled.containsKey("third_party_check")
+                ? thirdPartyChecks(info, orgId, model) : Collections.emptyList();
+        Map<Integer, Integer> nextCheckNumbers = new HashMap<>();
+        Set<String> usedCheckNumbers = new HashSet<>();
+        Set<Integer> usedPayments = new HashSet<>();
 
         for (PaymentMedium item : media) {
             PaymentKind kind = item == null ? null : enabled.get(item.type);
@@ -476,11 +714,31 @@ public class OprcSelectionService {
                     payment = value;
                     break;
                 }
+                case CHECK: {
+                    simulateCheck(info, orgId, model, receipt, item, checks, checkBanks,
+                            configurations.get(kind), nextCheckNumbers, usedCheckNumbers);
+                    continue;
+                }
+                case THIRD_PARTY_CHECK: {
+                    requireOption(thirdChecks, item.source_id, "Cheque de tercero no disponible");
+                    BigDecimal amount = model.getPaymentAmt(item.source_id);
+                    if (amount == null || amount.compareTo(item.amount) != 0)
+                        throw new ModelException("El cheque de tercero debe aplicarse por su importe completo");
+                    if (!usedPayments.add(item.source_id)) throw new ModelException("Pago o cheque repetido");
+                    String description = boundedText(item.description, 255, "Descripción");
+                    try {
+                        model.addChequeTercero(item.source_id, amount, description, model.C_Currency_ID);
+                    } catch (Exception e) {
+                        throw new ModelException("Cheque de tercero inválido");
+                    }
+                    continue; // CORE ya agrega el cheque.
+                }
                 case ADVANCE: {
                     boolean isCash = "cash".equals(item.source_kind);
                     if (!isCash && !"payment".equals(item.source_kind))
                         throw new ModelException("Seleccione origen del anticipo");
                     requireOption(isCash ? cashAdvances : advances, item.source_id, "Anticipo no disponible");
+                    if (!isCash && !usedPayments.add(item.source_id)) throw new ModelException("Pago o cheque repetido");
                     try {
                         payment = model.addPagoAdelantado(item.source_id, item.amount, isCash, model.C_Currency_ID);
                     } catch (Exception e) {
@@ -512,6 +770,10 @@ public class OprcSelectionService {
         options.put("credit_sources", credits);
         options.put("advance_payment_sources", advances);
         options.put("advance_cash_sources", cashAdvances);
+        options.put("check_accounts", checks);
+        options.put("check_banks", checkBanks);
+        options.put("check_media", receipt ? checkMediaOptions((VOrdenCobroModel) model, configurations.get(PaymentKind.CHECK)) : Collections.emptyList());
+        options.put("third_party_check_sources", thirdChecks);
         result.put("payment_options", options);
         result.put("payment_total", model.getSumaMediosPago());
         result.put("payment_balance", model.getSaldoMediosPago());
