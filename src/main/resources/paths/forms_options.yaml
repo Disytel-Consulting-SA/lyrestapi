@@ -1,7 +1,8 @@
 get:
-  summary: Formularios OP y RC accesibles en el menú del perfil contextual
-  tags: [oprc]
-  operationId: retrieveOprcForms
+  summary: Formularios accesibles en el menú del perfil contextual
+  description: Lista los formularios activos y autorizados, sin filtrar por implementación del cliente.
+  tags: [forms]
+  operationId: retrieveFormOptions
   parameters:
     - in: query
       name: language
@@ -20,7 +21,7 @@ get:
                 target_id: {type: integer, description: AD_Form_ID}
                 name: {type: string}
                 type: {type: string, enum: [form]}
-                mode: {type: string, enum: [payment, receipt]}
+                classname: {type: string, nullable: true, description: Clase de AD_Form que identifica el formulario}
                 read_only: {type: boolean}
     "403":
       description: Token sin perfil contextual

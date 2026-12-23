@@ -1,6 +1,8 @@
 package org.libertya.api.service;
 
+import lombok.RequiredArgsConstructor;
 import org.libertya.api.common.ScopedCoreContext;
+import org.libertya.api.repository.FormOptionsRepository;
 import org.libertya.api.common.UserInfo;
 import org.libertya.api.exception.AuthException;
 import org.libertya.api.exception.ModelException;
@@ -25,7 +27,10 @@ import java.util.*;
 
 /** Primera etapa de OP/RC: selección de deuda, sin transacciones ni emisión. */
 @Service
+@RequiredArgsConstructor
 public class OprcSelectionService {
+    private final FormOptionsRepository formOptions;
+
     private static final String PAYMENT_CLASS = "org.openXpertya.apps.form.VOrdenPago";
     private static final String RECEIPT_CLASS = "org.openXpertya.apps.form.VOrdenCobro";
 
@@ -50,51 +55,15 @@ public class OprcSelectionService {
         return role;
     }
 
-    public List<Map<String, Object>> forms(UserInfo info, String language) throws AuthException, SQLException {
-        MRole role = role(info);
-        String sql = "SELECT m.ad_menu_id, COALESCE(mt.name,m.name) AS name, f.ad_form_id, f.classname "
-                + "FROM ad_menu m JOIN ad_form f ON f.ad_form_id=m.ad_form_id AND f.isactive='Y' "
-                + "LEFT JOIN ad_menu_trl mt ON mt.ad_menu_id=m.ad_menu_id AND mt.ad_language=? "
-                + "JOIN ad_treenodemm tn ON tn.node_id=m.ad_menu_id AND tn.ad_tree_id=COALESCE("
-                + "(SELECT r.ad_tree_menu_id FROM ad_role r WHERE r.ad_role_id=?),"
-                + "(SELECT ci.ad_tree_menu_id FROM ad_clientinfo ci JOIN ad_role r2 ON r2.ad_client_id=ci.ad_client_id WHERE r2.ad_role_id=?)) "
-                + "WHERE m.isactive='Y' AND f.classname IN (?,?) ORDER BY COALESCE(mt.name,m.name)";
-        List<Map<String, Object>> result = new ArrayList<>();
-        try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
-            ps.setString(1, language == null || language.trim().isEmpty() ? "es_AR" : language);
-            ps.setInt(2, info.getRoleID());
-            ps.setInt(3, info.getRoleID());
-            ps.setString(4, PAYMENT_CLASS);
-            ps.setString(5, RECEIPT_CLASS);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    int id = rs.getInt("ad_form_id");
-                    Boolean access = role.getFormAccess(id);
-                    if (access == null) continue;
-                    Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("ad_menu_id", rs.getInt("ad_menu_id"));
-                    item.put("name", rs.getString("name"));
-                    item.put("type", "form");
-                    item.put("target_id", id);
-                    item.put("mode", RECEIPT_CLASS.equals(rs.getString("classname")) ? "receipt" : "payment");
-                    item.put("read_only", !access);
-                    result.add(item);
-                }
-            }
-        }
-        return result;
-    }
-
     private boolean receipt(UserInfo info, int formId) throws AuthException, SQLException {
-        for (Map<String, Object> form : forms(info, null)) {
-            if (formId == (Integer) form.get("target_id")) {
-                if (info.getClientID() <= 0 || info.getOrgID() <= 0
-                        || !role(info).isOrgAccess(info.getOrgID(), false))
-                    throw new AuthException("Seleccione una compañía y organización concretas y autorizadas");
-                return "receipt".equals(form.get("mode"));
-            }
-        }
-        throw new AuthException("Formulario no autorizado");
+        Map<String, Object> form = formOptions.requireAuthorized(info, formId);
+        Object classname = form.get("classname");
+        if (!PAYMENT_CLASS.equals(classname) && !RECEIPT_CLASS.equals(classname))
+            throw new AuthException("El formulario no corresponde a una orden de pago o recibo de cliente");
+        if (info.getClientID() <= 0 || info.getOrgID() <= 0
+                || !role(info).isOrgAccess(info.getOrgID(), false))
+            throw new AuthException("Seleccione una compañía y organización concretas y autorizadas");
+        return RECEIPT_CLASS.equals(classname);
     }
 
     public List<Map<String, Object>> partners(UserInfo info, int formId, String term)

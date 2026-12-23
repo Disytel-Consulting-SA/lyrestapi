@@ -19,15 +19,6 @@ public class OprcController {
     private final JWTUtils jwt;
     private final HttpServletRequest request;
 
-    @GetMapping("/v1.0/oprc/forms")
-    public ResponseEntity<?> forms(@RequestParam(required = false) String language) throws SQLException {
-        try {
-            return ResponseEntity.ok(service.forms(jwt.infoOf(request), language));
-        } catch (AuthException e) {
-            return forbidden(e);
-        }
-    }
-
     @GetMapping("/v1.0/oprc/forms/{formId}/partners")
     public ResponseEntity<?> partners(@PathVariable int formId, @RequestParam(required = false) String search) throws SQLException {
         try {
