@@ -13,6 +13,9 @@ import org.openXpertya.apps.form.VOrdenPagoModel;
 import org.openXpertya.model.MBPartner;
 import org.openXpertya.model.MInvoice;
 import org.openXpertya.model.MPreference;
+import org.openXpertya.model.MDocType;
+import org.openXpertya.model.MSequence;
+import org.openXpertya.util.Ini;
 import org.openXpertya.util.Env;
 import org.openXpertya.util.ValueNamePair;
 import org.openXpertya.model.MRole;
@@ -78,7 +81,7 @@ public class OprcSelectionService {
         return RECEIPT_CLASS.equals(classname);
     }
 
-    public List<Map<String, Object>> partners(UserInfo info, int formId, String term)
+    public List<Map<String, Object>> partners(UserInfo info, int formId, String term, int page)
             throws AuthException, SQLException {
         boolean receipt = receipt(info, formId);
         MRole role = role(info);
@@ -90,13 +93,14 @@ public class OprcSelectionService {
                 + (receipt ? "IsCustomer" : "IsVendor") + "='Y'"
                 + (orgWhere == null ? "" : " AND (" + orgWhere + ")")
                 + " AND (" + RecordAccessFilter.where(role, table, "C_BPartner") + ")"
-                + " AND (lower(Name) LIKE ? OR lower(Value) LIKE ?) ORDER BY Name, C_BPartner_ID LIMIT 50";
+                + " AND (lower(Name) LIKE ? OR lower(Value) LIKE ?) ORDER BY Name, C_BPartner_ID LIMIT 50 OFFSET ?";
         String search = "%" + (term == null ? "" : term.trim().toLowerCase(Locale.ROOT)) + "%";
         List<Map<String, Object>> result = new ArrayList<>();
         try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
             ps.setInt(1, info.getClientID());
             ps.setString(2, search);
             ps.setString(3, search);
+            ps.setLong(4, (Math.max(1, page) - 1L) * 50L);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     Map<String, Object> item = new LinkedHashMap<>();
@@ -169,6 +173,26 @@ public class OprcSelectionService {
         return result;
     }
 
+    /**
+     * Vista previa de la secuencia, nunca una reserva. MSequence.getDocumentNo()
+     * incrementa y confirma CurrentNext, por lo que no debe invocarse desde GET.
+     * La emisión deberá obtener el número definitivo a través del modelo de CORE.
+     */
+    private String nextDocumentNoPreview(UserInfo info, Properties ctx, int typeId) {
+        MDocType type = MDocType.get(ctx, typeId);
+        if (type == null || type.getID() != typeId || !type.isDocNoControlled() || type.getDocNoSequence_ID() <= 0)
+            return null;
+        MSequence seq = new MSequence(ctx, type.getDocNoSequence_ID(), null);
+        if (seq.getID() != type.getDocNoSequence_ID() || !seq.isActive() || seq.isTableID() || !seq.isAutoSequence()
+                || (seq.getAD_Client_ID() != 0 && seq.getAD_Client_ID() != info.getClientID()))
+            return null;
+        boolean systemSequence = Ini.getPropertyBool(Ini.P_OXPSYS) && seq.getAD_Client_ID() <= 11;
+        BigDecimal next = systemSequence ? BigDecimal.valueOf(seq.getCurrentNextSys()) : seq.getCurrentNext();
+        if (next == null || next.signum() < 0) return null;
+        return (seq.getPrefix() == null ? "" : seq.getPrefix()) + next.toString()
+                + (seq.getSuffix() == null ? "" : seq.getSuffix());
+    }
+
     public Map<String, Object> options(UserInfo info, int formId, Integer requestedOrg) throws AuthException, SQLException {
         boolean receipt = receipt(info, formId);
         List<Map<String, Object>> orgs = organizations(info);
@@ -184,6 +208,8 @@ public class OprcSelectionService {
                     rules.add(item);
                 }
                 List<Map<String, Object>> types = documentTypes(info, model);
+                for (Map<String, Object> type : types)
+                    type.put("next_document_no", nextDocumentNoPreview(info, model.getCtx(), (Integer) type.get("id")));
                 String preferredType = MPreference.searchCustomPreferenceValue(
                         VOrdenPagoModel.DOCTYPE_DEFAULT_VALUE_PREFERENCE_NAME, info.getClientID(), orgId,
                         info.getUserID(), true);

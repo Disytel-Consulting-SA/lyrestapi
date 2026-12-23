@@ -10,9 +10,12 @@ get:
     - in: query
       name: search
       schema: {type: string}
+    - in: query
+      name: page
+      schema: {type: integer, minimum: 1, default: 1}
   responses:
     "200":
-      description: Hasta 50 entidades activas por nombre o código
+      description: Hasta 50 entidades activas por página, filtradas por nombre o código
       content:
         application/json:
           schema:
@@ -23,5 +26,7 @@ get:
                 id: {type: integer}
                 value: {type: string}
                 name: {type: string}
+    "400":
+      description: Página inválida
     "403":
       description: Formulario, contexto o tabla no autorizados

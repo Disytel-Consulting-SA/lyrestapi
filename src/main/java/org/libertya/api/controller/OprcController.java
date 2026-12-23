@@ -29,9 +29,11 @@ public class OprcController {
     }
 
     @GetMapping("/v1.0/oprc/forms/{formId}/partners")
-    public ResponseEntity<?> partners(@PathVariable int formId, @RequestParam(required = false) String search) throws SQLException {
+    public ResponseEntity<?> partners(@PathVariable int formId, @RequestParam(required = false) String search,
+                                      @RequestParam(defaultValue = "1") int page) throws SQLException {
+        if (page < 1) return ResponseEntity.badRequest().body(Collections.singletonMap("message", "Página inválida"));
         try {
-            return ResponseEntity.ok(service.partners(jwt.infoOf(request), formId, search));
+            return ResponseEntity.ok(service.partners(jwt.infoOf(request), formId, search, page));
         } catch (AuthException e) {
             return forbidden(e);
         }

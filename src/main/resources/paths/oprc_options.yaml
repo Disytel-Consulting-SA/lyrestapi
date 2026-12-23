@@ -39,6 +39,7 @@ get:
                     id: {type: integer}
                     name: {type: string}
                     key: {type: string, nullable: true}
+                    next_document_no: {type: string, nullable: true, description: Próximo número provisorio sin reserva ni incremento de secuencia}
               default_document_type_id: {type: integer, nullable: true}
               payment_rules:
                 type: array
