@@ -2,6 +2,7 @@ package org.libertya.api.service;
 
 import lombok.RequiredArgsConstructor;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import org.libertya.api.common.ScopedCoreContext;
 import org.libertya.api.repository.FormOptionsRepository;
 import org.libertya.api.common.UserInfo;
@@ -41,6 +42,7 @@ import org.openXpertya.model.M_Table;
 import org.openXpertya.util.DB;
 import org.openXpertya.util.Trx;
 import org.openXpertya.util.Msg;
+import org.openXpertya.util.UserAuthConstants;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -58,6 +60,7 @@ import java.util.*;
 @RequiredArgsConstructor
 public class OprcSelectionService {
     private final FormOptionsRepository formOptions;
+    private final AdditionalAuthorizationService additionalAuthorization;
 
     private static final String PAYMENT_CLASS = "org.openXpertya.apps.form.VOrdenPago";
     private static final String RECEIPT_CLASS = "org.openXpertya.apps.form.VOrdenCobro";
@@ -136,6 +139,8 @@ public class OprcSelectionService {
         public Boolean confirm_partial;
         public Boolean confirm_bank_warning;
         public Boolean confirm_balance_difference;
+        @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+        public AdditionalAuthorizationService.Credentials authorization;
     }
 
     /** Un resultado no confirmado no se debe presentar como un rechazo reintentable. */
@@ -1514,7 +1519,8 @@ public class OprcSelectionService {
     private static final ObjectMapper ISSUE_JSON = new ObjectMapper();
 
     private String fingerprint(UserInfo info, int formId, int orgId, PreviewRequest request,
-            String documentNo, Map<String, Object> result, List<Map<String, Object>> rows) throws ModelException {
+            String documentNo, Map<String, Object> result, List<Map<String, Object>> rows,
+            Map<String, Object> authorization) throws ModelException {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("form", formId);
         snapshot.put("client", info.getClientID());
@@ -1533,6 +1539,7 @@ public class OprcSelectionService {
         snapshot.put("advance", request.advance);
         snapshot.put("advance_amount", request.advance_amount);
         snapshot.put("exchange_resolution", request.exchange_resolution);
+        if (authorization != null) snapshot.put("authorization", authorization);
         List<Map<String, Object>> selected = new ArrayList<>();
         for (Map<String, Object> row : rows) {
             if (positiveDecimal(row.get("company_amount"))) selected.add(row);
@@ -1615,9 +1622,7 @@ public class OprcSelectionService {
                 || (cash && !canWriteTable(info, orgId, "C_CashLine"))
                 || (bank && !canWriteTable(info, orgId, "C_Payment")))
             return "El perfil no tiene permisos de escritura para emitir esta operación";
-        if (model.isNormalPayment() && !model.isSOTrx() && model.isAuthorizations() && model.buscarPagos(body.partner_id)
-                && model.getPaymentAmount() > model.getAmountAdvancedPayment())
-            return "La operación requiere una autorización adicional por anticipos o créditos pendientes; utilice el cliente Libertya";
+
         BigDecimal limit = role(info).getpaymentmediumlimit();
         if (limit != null && limit.signum() > 0 && model.getSumaMediosPago().compareTo(limit) > 0)
             return "Se supera el importe máximo de pago del perfil";
@@ -1644,9 +1649,36 @@ public class OprcSelectionService {
             readiness.put("partial_payment", model.getPartialPayment());
             readiness.put("bank_warning", model.nonBlockingValidations() == VOrdenPagoModel.PROCERROR_PARTNER_WITHOUT_BANKLIST);
             readiness.put("balance_difference", nonzeroDecimal(result.get("payment_balance")));
-            readiness.put("fingerprint", fingerprint(info, formId, orgId, body, number, result, rows));
+            Map<String, Object> authorization = authorizationRequirement(info, model, body);
+            if (authorization != null) readiness.put("authorization", authorization);
+            readiness.put("fingerprint", fingerprint(info, formId, orgId, body, number, result, rows, authorization));
         }
         return readiness;
+    }
+
+    private Map<String, Object> authorizationRequirement(UserInfo info, VOrdenPagoModel model, PreviewRequest body) {
+        // Mismo criterio que VOrdenPago.validateDebitNote: OP normal,
+        // configuración organizacional activa y medios pendientes sin aplicar.
+        if (!model.isNormalPayment() || model.isSOTrx() || !model.isAuthorizations()
+                || !model.buscarPagos(body.partner_id)
+                || model.getPaymentAmount() <= model.getAmountAdvancedPayment()) return null;
+        Map<String, Object> requirement = new LinkedHashMap<>();
+        requirement.put("mode", additionalAuthorization.mode(model.getCtx(), info.getClientID()));
+        requirement.put("reason", "Existen anticipos o créditos pendientes de imputar");
+        requirement.put("pending_count", model.getPaymentAmount());
+        requirement.put("applied_count", model.getAmountAdvancedPayment());
+        return requirement;
+    }
+
+    private void authorizeIssue(UserInfo info, int orgId, VOrdenPagoModel model,
+            IssueRequest issue, Map<String, Object> readiness, Map<String, Object> result,
+            boolean record) throws ModelException {
+        Map<?, ?> requirement = (Map<?, ?>) readiness.get("authorization");
+        if (requirement == null) return;
+        String mode = String.valueOf(requirement.get("mode"));
+        String audit = "Autorización de OP " + issue.expected_document_no + " (EC " + issue.partner_id + ")";
+        additionalAuthorization.authorize(info, model.getCtx(), orgId, UserAuthConstants.ADVANCED_OP_RC_UID,
+                issue.authorization, mode, audit, (BigDecimal) result.get("total"), record);
     }
 
     private void verifyConfirmation(IssueRequest request, Map<String, Object> readiness) throws ModelException {
@@ -1716,6 +1748,11 @@ public class OprcSelectionService {
             // Modelo nuevo y generador privado original de CORE para guardar.
             return evaluate(info, formId, body, body);
         } finally {
+            if (body.authorization != null) {
+                body.authorization.password = null;
+                body.authorization.username = null;
+                body.authorization = null;
+            }
             guard.rollback();
             guard.close(false);
         }
@@ -1893,12 +1930,22 @@ public class OprcSelectionService {
                     Map<String, Object> readiness = issueReadiness(info, formId, orgId, model, body,
                             result, rows, issuing == null ? null : model.getDocumentNo());
                     result.put("issuance", readiness);
+                    // Primer control antes de reservar numeración; nunca se
+                    // registra una autorización durante el preview público.
+                    if (issuing == null && body instanceof IssueRequest) {
+                        IssueRequest confirmation = (IssueRequest) body;
+                        verifyConfirmation(confirmation, readiness);
+                        authorizeIssue(info, orgId, model, confirmation, readiness, result, false);
+                    }
                     if (issuing != null) {
                         verifyConfirmation(issuing, readiness);
                         int validation = model.nonBlockingValidations();
                         if (validation != VOrdenPagoModel.PROCERROR_OK
                                 && !(validation == VOrdenPagoModel.PROCERROR_PARTNER_WITHOUT_BANKLIST
                                 && Boolean.TRUE.equals(issuing.confirm_bank_warning))) throw coreError(model, validation);
+                        // Revalidar credenciales y alcance y auditar la concesión
+                        // antes de llamar al procesamiento transaccional de CORE.
+                        authorizeIssue(info, orgId, model, issuing, readiness, result, true);
                         // CORE genera documentos, imputaciones y retenciones y confirma o revierte.
                         // No se invoca mostrarInforme (es una vista Swing).
                         int status;

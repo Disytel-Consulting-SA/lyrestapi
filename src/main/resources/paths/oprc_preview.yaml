@@ -148,6 +148,15 @@ post:
                   partial_payment: {type: boolean, description: Requiere confirmar pago parcial según configuración de la entidad}
                   bank_warning: {type: boolean, description: Requiere aceptar advertencia de cuenta de pago electrónico}
                   balance_difference: {type: boolean, description: Requiere confirmar diferencia dentro de la tolerancia configurada}
+                  authorization:
+                    type: object
+                    description: Presente sólo si CORE requiere autorización adicional para una OP normal.
+                    required: [mode, reason]
+                    properties:
+                      mode: {type: string, enum: [unique_key, user_password]}
+                      reason: {type: string}
+                      pending_count: {type: integer}
+                      applied_count: {type: integer}
               payment_total: {type: number, description: Suma de medios calculada por CORE}
               payment_balance: {type: number, description: Saldo provisorio según CORE incluyendo las retenciones y descuentos aplicables}
               payment_discounts: {type: number, description: Descuentos de RC; valor negativo indica recargo}

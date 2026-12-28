@@ -396,3 +396,45 @@ Pruebas funcionales pendientes: OP/RC normales y anticipados, retención en OP,
 organización distinta de la activa, perfil sin acceso a registro/proceso,
 ID de otra compañía/circuito, configuración Jasper ausente, reintento de PDF sin
 nuevas imputaciones y contraste visual con Swing.
+
+
+## Autorización adicional de órdenes de pago
+
+Se reproduce VOrdenPago.validateDebitNote: OP normal, organización con
+autorizaciones activas y cantidad de anticipos/créditos pendientes superior
+a la cantidad aplicada, según buscarPagos y getAmountAdvancedPayment de CORE.
+El preview devuelve issuance.authorization (modo, motivo y cantidades); no
+valida credenciales ni escribe auditorías. El requerimiento forma parte de
+la huella confirmada. RC y OP adelantada no requieren esta autorización.
+
+El contrato issue admite authorization.username/password (write-only). La
+compañía determina usuario/clave o clave única según MClientInfo. El
+autorizante no sustituye al usuario ni al perfil que emite: se mantiene
+el contexto y todas las validaciones de la operación. Se usa el UID de
+UserAuthConstants.ADVANCED_OP_RC_UID, UserAuthorizationOperation y
+AUserAuthModel de CORE, sin ejecutar el proceso de autorización como
+proceso genérico. No se aplica el permiso de supervisor TPV.
+
+Debido a que MUser.get(nombre, clave) concatena SQL, se resuelve la identidad
+con PreparedStatement, restringida a la compañía, activa y no ambigua;
+sólo el servidor entrega ese ID verificado a UserAuthData. Adicionalmente
+se exige proceso activo y acceso en un perfil activo de la compañía y
+organización, porque PO.hasAccessToComponent no falla cerrado ante errores
+SQL. CORE aplica el vencimiento de contraseña y construye la auditoría.
+No se incluyen credenciales en logs, huella, respuesta, almacenamiento
+del frontend ni tokens. El endpoint debe utilizarse por HTTPS.
+
+La primera reconstrucción comprueba la autorización antes de reservar
+numeración; la segunda verifica nuevamente y registra la concesión en
+C_User_Authorization con el importe y número previsto antes de emitir.
+Esta auditoría registra una autorización concedida, no certifica que la
+emisión terminó; puede quedar si CORE rechaza después de concederla.
+Por seguridad no se reutiliza un token o autorización general. Límite
+local de cinco fallos por operador/compañía por minuto; en despliegues
+multinodo complementar con limitación compartida en el proxy.
+
+Validación funcional pendiente: ambas modalidades de credencial, proceso
+ausente/inactivo, clave incorrecta/vencida, perfil sin permiso, usuario de
+otra compañía/organización, cambios de pendientes entre confirmaciones,
+auditoría, ausencia de consumo de secuencia ante rechazo inicial,
+emisión normal sin solicitud, y regresión OP/RC.

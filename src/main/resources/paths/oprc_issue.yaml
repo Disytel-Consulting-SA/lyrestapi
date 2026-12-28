@@ -28,6 +28,14 @@ post:
                 confirm_partial: {type: boolean, default: false}
                 confirm_bank_warning: {type: boolean, default: false}
                 confirm_balance_difference: {type: boolean, default: false}
+                authorization:
+                  type: object
+                  writeOnly: true
+                  description: Sólo si el preview requiere autorización adicional. Las credenciales se validan en la emisión sin cambiar el usuario de sesión.
+                  required: [password]
+                  properties:
+                    username: {type: string, maxLength: 255, writeOnly: true, description: Omitir para clave única}
+                    password: {type: string, format: password, maxLength: 512, writeOnly: true}
   responses:
     "201":
       description: Comprobante emitido y confirmado por CORE
