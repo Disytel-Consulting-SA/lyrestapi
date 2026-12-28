@@ -2,7 +2,7 @@ post:
   summary: Consulta y recalcula la selección de comprobantes de OP/RC
   description: >
     Operación sin persistencia. Reconstruye VOrdenPagoModel o VOrdenCobroModel
-    con el contexto actual; no reserva numeración, no emite documentos y permite simular efectivo, transferencia, notas de crédito, aplicación de anticipos, cheques y tarjetas de crédito (RC) en moneda de compañía si se informa
+    con el contexto actual; no reserva numeración, no emite documentos y permite simular efectivo, transferencia, notas de crédito, aplicación de anticipos, cheques y tarjetas de crédito (RC) en moneda de compañía o extranjera según el medio si se informa
     payment_media. No calcula todavía retenciones ni emite documentos.
   tags: [oprc]
   operationId: previewOprcSelection
@@ -51,12 +51,13 @@ post:
               properties:
                 currency_id: {type: integer}
                 rate: {type: number, minimum: 0, exclusiveMinimum: true}
+            payment_currency_id: {type: integer, description: Moneda del editor de medios; por defecto la moneda de compañía. No altera los medios ya cargados.}
             payment_media:
               type: array
               maxItems: 100
               description: >
                 Omitir para conservar la consulta original; enviar [] para recuperar las
-                opciones de pago. Sólo moneda de la compañía, sin persistencia.
+                opciones de pago. Cada medio puede indicar su moneda; si se omite se conserva la moneda de compañía. Sin persistencia.
               items:
                 type: object
                 required: [type, amount]
@@ -66,11 +67,13 @@ post:
                   - required: [plan_id]
                 properties:
                   type: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check, card]}
+                  currency_id: {type: integer, description: Moneda original del medio; por defecto compañía}
+                  exchange_rate: {type: number, minimum: 0, exclusiveMinimum: true, description: Tasa propia opcional sólo para efectivo, transferencia y cheque de OP en moneda extranjera. Los anticipos bancarios utilizan su tasa histórica de CORE.}
                   account_id: {type: integer, description: C_Cash_ID, C_BankAccount_ID o C_BankAccountDoc_ID según tipo y circuito}
                   source_id: {type: integer, description: C_Invoice_ID para credit, identificador del anticipo para advance o C_Payment_ID para third_party_check}
                   source_kind: {type: string, enum: [payment, cash], description: Obligatorio para advance; identifica C_Payment o C_CashLine}
                   payment_medium_id: {type: integer, description: C_POSPaymentMedium_ID requerido para RC}
-                  amount: {type: number, exclusiveMinimum: true, minimum: 0}
+                  amount: {type: number, exclusiveMinimum: true, minimum: 0, description: Importe en la moneda original del medio}
                   reference: {type: string, maxLength: 255, description: Obligatorio para transferencia y cheque manual; máximo 20 caracteres para cheque, numeración automática sin reserva; cupón opcional de hasta 30 caracteres para tarjeta}
                   date: {type: string, format: date, description: Fecha de transferencia o emisión de cheque}
                   due_date: {type: string, format: date, description: Vencimiento de cheque}
@@ -106,10 +109,29 @@ post:
               payment_total: {type: number, description: Suma de medios calculada por CORE}
               payment_balance: {type: number, description: Saldo provisorio según CORE sin retenciones}
               payment_discounts: {type: number, description: Sólo RC}
-              payment_options:
+              payment_currencies:
+                type: array
+                description: Monedas autorizadas según CORE y tasa del día propuesta por CORE.
+                items:
+                  type: object
+                  properties:
+                    id: {type: integer}
+                    name: {type: string}
+                    rate: {type: string, nullable: true}
+              payment_details:
+                type: array
+                description: Equivalentes de los medios aceptados por CORE en el mismo orden del request.
+                items:
+                  type: object
+                  properties:
+                    currency_id: {type: integer}
+                    company_amount: {type: number}
+                    exchange_rate: {type: string, nullable: true}
+              payment_options: &oprc_payment_options
                 type: object
                 description: Presente únicamente cuando se informa payment_media
                 properties:
+                  currency_id: {type: integer, description: Moneda a la que pertenecen estas opciones}
                   dimensions:
                     type: object
                     description: Sólo se incluyen las dimensiones activas del esquema contable principal. Opciones autorizadas de la organización seleccionada y compartidas.
@@ -181,7 +203,7 @@ post:
                       properties:
                         id: {type: integer}
                         name: {type: string}
-                        available: {type: number, description: Saldo disponible en moneda de compañía}
+                        available: {type: number, description: Saldo disponible en la moneda de estas opciones}
                   advance_payment_sources:
                     type: array
                     items:
@@ -189,7 +211,7 @@ post:
                       properties:
                         id: {type: integer}
                         name: {type: string}
-                        available: {type: number, description: Saldo disponible en moneda de compañía}
+                        available: {type: number, description: Saldo disponible en la moneda de estas opciones}
                   advance_cash_sources:
                     type: array
                     items:
@@ -197,7 +219,7 @@ post:
                       properties:
                         id: {type: integer}
                         name: {type: string}
-                        available: {type: number, description: Saldo disponible en moneda de compañía}
+                        available: {type: number, description: Saldo disponible en la moneda de estas opciones}
                   check_accounts:
                     type: array
                     items:
@@ -264,6 +286,10 @@ post:
                         name: {type: string}
                         account_id: {type: integer}
                         available: {type: number, description: Importe completo del cheque}
+              payment_options_by_currency:
+                type: object
+                description: Opciones de las monedas utilizadas por el editor y los medios de pago existentes, indexadas por ID de moneda.
+                additionalProperties: *oprc_payment_options
               rows:
                 type: array
                 items:

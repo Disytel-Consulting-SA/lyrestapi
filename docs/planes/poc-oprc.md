@@ -223,3 +223,31 @@ de anticipos quedan para la próxima etapa; los medios siguen en moneda compañ�
 Pruebas integrales: factura extranjera con tasa del día, manual y sin tasa; cancelar
 total/parcial en ambas columnas, cambiar tasa y volver al valor del día, documentos
 con distintas monedas, diferencia de cambio de compras y ventas, omitir campos nuevos.
+
+
+## Multimoneda, etapa 2: moneda y tasa de medios de pago
+
+Se conserva payment_options para la moneda del editor (por defecto compañía) y se
+agregan payment_currencies, payment_options_by_currency y payment_details. El
+request puede indicar payment_currency_id para cambiar de moneda del editor sin
+eliminar los medios cargados. Cada medio puede indicar currency_id (por defecto
+compañía) y su amount es en esa moneda. Se consultan sólo los catálogos de la moneda
+del editor y de los medios usados; los filtros de CORE para cajas, cuentas, cheques,
+notas de crédito y anticipos se parametrizan con esa moneda. En RC se usan los
+C_POSPaymentMedium autorizados de esa moneda. Las tasas del día proceden de
+getTasaDelDia y las monedas de getCurrencySqlValidation.
+Efectivo y transferencia (OP/RC) y cheque emitido (OP) admiten exchange_rate manual;
+se asigna a MedioPago.exchangeRate antes de agregarlo al modelo. Para cheques
+recibidos, tarjetas, NC y cheques de terceros se usa conversión de CORE a la fecha
+de operación, sin modificar el medio después de agregarlo. Los anticipos bancarios
+usan addPagoAdelantado, que recupera su tasa histórica; se rechaza si no existe.
+Los anticipos de caja quedan limitados a la moneda compañía: su validación CORE
+utiliza disponible convertido a moneda compañía, no importe original. Los totales
+siguen en moneda compañía y los equivalentes de cada medio salen de getImporte().
+No se calcula importe sugerido con JavaScript en moneda extranjera; Usar saldo sigue
+disponible en moneda compañía; falta adaptar la sugerencia a la tasa del medio y
+los descuentos usando CORE. El contrato anterior no requiere parámetros nuevos.
+Validaciones integrales: monedas mixtas, tasa del día/manual/ausente, cuenta y medio
+RC de moneda incompatible, crédito y cheque en moneda original, anticipos con tasa
+histórica distinta a la del comprobante, selección/edición/eliminación intercalada,
+regresión de todos los medios en moneda compañía. Todavía sin emisión.
