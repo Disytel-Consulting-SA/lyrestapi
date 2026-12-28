@@ -44,6 +44,13 @@ post:
                     description: Importe original o en moneda compañía según company_currency; null selecciona el saldo completo según CORE.
             campaign_id: {type: integer, description: Campaña opcional de la operación; requiere dimensión activa y payment_media}
             project_id: {type: integer, description: Proyecto opcional de la operación; requiere dimensión activa y payment_media}
+            document_exchange_rate:
+              type: object
+              description: Tasa manual opcional del comprobante, exclusivamente para la moneda extranjera determinada por CORE. Omitir para utilizar la tasa del día. No es la tasa del medio de pago.
+              required: [currency_id, rate]
+              properties:
+                currency_id: {type: integer}
+                rate: {type: number, minimum: 0, exclusiveMinimum: true}
             payment_media:
               type: array
               maxItems: 100
@@ -87,6 +94,15 @@ post:
               currency_id: {type: integer}
               currency: {type: string}
               total: {type: number}
+              document_exchange_rate:
+                type: object
+                description: Presente si CORE determina una moneda extranjera para el comprobante; rate puede ser null si falta la tasa del día.
+                properties:
+                  currency_id: {type: integer}
+                  currency: {type: string}
+                  rate: {type: string, nullable: true, description: Decimal exacto sin pérdida de precisión}
+                  manual: {type: boolean}
+              exchange_difference: {type: number, description: Diferencia de cambio informativa calculada por CORE en moneda de compañía; no se emiten documentos ni asientos}
               payment_total: {type: number, description: Suma de medios calculada por CORE}
               payment_balance: {type: number, description: Saldo provisorio según CORE sin retenciones}
               payment_discounts: {type: number, description: Sólo RC}

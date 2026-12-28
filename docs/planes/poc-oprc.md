@@ -200,3 +200,26 @@ como refinamiento si el volumen de proyectos o campañas lo requiere.
 Validación integral pendiente: esquema con ambas, una o ninguna dimensión; permisos,
 cambio de organización, valores omitidos, IDs ajenos/inactivos, bloqueo tras agregar
 un medio y desbloqueo tras quitar el último, y posterior imputación al emitir.
+
+
+## Multimoneda, etapa 1: tasa del comprobante y diferencia de cambio
+
+CORE determina la moneda de la tasa de cabecera (primera factura extranjera de la
+grilla) y propone la tasa vigente a la fecha de la operación en actualizarFacturas.
+La tasa manual opcional viaja como document_exchange_rate {currency_id, rate}; se
+valida que corresponda a la moneda determinada por CORE y sea positiva. Omitirla
+restablece la propuesta del día. La selección conserva el importe original ingresado
+o el de moneda compañía según company_currency, usando updatePayInvoice y los
+métodos actualizarPagar... existentes; no convierte importes el frontend. El campo
+se edita en selección, sin medios cargados, y se conserva durante las simulaciones.
+Se informa la falta de conversión de CORE mediante getErrorConversionMoneda.
+En selecciones relevantes se consulta calculateExchangeDifferencePurchases (OP)
+o calculateExchangeDifference (RC), sólo para información; no se suma la diferencia
+al total ni se ejecutan procesos de emisión. Se actualizan las filas con los montos
+finales del modelo después de simular medios. Los límites, confirmación y generación
+de documentos/asientos se tratarán al implementar emisión. La tasa independiente de
+los medios de pago, cuentas y fuentes en distintas monedas y la valoración histórica
+de anticipos quedan para la próxima etapa; los medios siguen en moneda compañía.
+Pruebas integrales: factura extranjera con tasa del día, manual y sin tasa; cancelar
+total/parcial en ambas columnas, cambiar tasa y volver al valor del día, documentos
+con distintas monedas, diferencia de cambio de compras y ventas, omitir campos nuevos.

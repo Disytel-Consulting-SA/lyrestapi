@@ -81,6 +81,12 @@ public class OprcSelectionService {
         public String description;
     }
 
+    /** Moneda extranjera determinada por el modelo y tasa manual opcional. */
+    public static class DocumentExchangeRate {
+        public Integer currency_id;
+        public BigDecimal rate;
+    }
+
     public static class PreviewRequest {
         public Integer partner_id;
         public String date;
@@ -94,6 +100,7 @@ public class OprcSelectionService {
         public BigDecimal advance_amount;
         public Integer campaign_id;
         public Integer project_id;
+        public DocumentExchangeRate document_exchange_rate;
         public List<Selection> selections;
         // null conserva la respuesta de la primera etapa; [] inicia la simulación de medios.
         public List<PaymentMedium> payment_media;
@@ -977,6 +984,32 @@ public class OprcSelectionService {
         if (receipt) result.put("payment_discounts", ((VOrdenCobroModel) model).getSumaDescuentos());
     }
 
+    private void applyDocumentExchangeRate(VOrdenPagoModel model, DocumentExchangeRate requested)
+            throws ModelException {
+        // actualizarFacturas ya propone la tasa del día y determina la moneda aplicable.
+        if (requested == null) return;
+        if (requested.currency_id == null || requested.currency_id <= 0
+                || requested.currency_id != model.getExchangeRateCurrencyID()
+                || requested.currency_id == model.C_Currency_ID)
+            throw new ModelException("La tasa indicada no corresponde a la moneda del comprobante");
+        if (!validAmount(requested.rate) || requested.rate.signum() <= 0)
+            throw new ModelException("La tasa de cambio debe ser positiva");
+        model.setExchangeRateComprobante(requested.rate);
+        model.setExchangeRateManual(true);
+        // Los importes se aplican posteriormente por los métodos de selección de CORE.
+    }
+
+    private Map<String, Object> documentExchangeRate(VOrdenPagoModel model) {
+        int currency = model.getExchangeRateCurrencyID();
+        if (currency <= 0 || currency == model.C_Currency_ID) return null;
+        Map<String, Object> rate = new LinkedHashMap<>();
+        rate.put("currency_id", currency);
+        rate.put("currency", org.openXpertya.model.MCurrency.get(model.getCtx(), currency).getISO_Code());
+        rate.put("rate", model.getExchangeRateComprobante() == null ? null : model.getExchangeRateComprobante().toPlainString());
+        rate.put("manual", model.isExchangeRateManual());
+        return rate;
+    }
+
     public Map<String, Object> preview(UserInfo info, int formId, PreviewRequest body)
             throws AuthException, SQLException, ModelException {
         boolean receipt = receipt(info, formId);
@@ -1039,9 +1072,11 @@ public class OprcSelectionService {
                 model.updateBPartner(body.partner_id);
                 model.setActualizarFacturasAuto(true);
                 model.actualizarFacturas();
+                applyDocumentExchangeRate(model, body.document_exchange_rate);
 
                 List<Map<String, Object>> rows = new ArrayList<>();
                 Set<String> identities = new HashSet<>();
+                boolean exchangeRelevant = false;
                 for (int i = 0; i < model.m_facturas.size(); i++) {
                     VOrdenPagoModel.ResultItemFactura row = (VOrdenPagoModel.ResultItemFactura) model.m_facturas.get(i);
                     int invoiceId = ((Number) row.getItem(model.m_facturasTableModel.getIdColIdx())).intValue();
@@ -1068,6 +1103,10 @@ public class OprcSelectionService {
                             row.setManualAmount(selected.amount);
                             model.actualizarPagarCurrencyConPagar(i, row, currency, true);
                         }
+                        exchangeRelevant |= currency != model.C_Currency_ID || (receipt && row.getExchangeRate() != null
+                                && row.getExchangeRate().signum() > 0);
+                        String conversionError = model.getErrorConversionMoneda();
+                        if (conversionError != null) throw new ModelException(conversionError);
                     }
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("invoice_id", invoiceId);
@@ -1105,6 +1144,22 @@ public class OprcSelectionService {
                 else if ((body.campaign_id != null && body.campaign_id != 0)
                         || (body.project_id != null && body.project_id != 0))
                     throw new ModelException("Las dimensiones corresponden a la etapa de medios de pago");
+                // CORE puede ajustar importes de las facturas al incorporar medios de pago.
+                // Devolver los valores finales, no los anteriores a la simulación.
+                for (int i = 0; i < rows.size(); i++) {
+                    VOrdenPagoModel.ResultItemFactura row = (VOrdenPagoModel.ResultItemFactura) model.m_facturas.get(i);
+                    rows.get(i).put("amount", row.getManualAmount());
+                    rows.get(i).put("company_amount", row.getManualAmtClientCurrency());
+                }
+                Map<String, Object> rate = documentExchangeRate(model);
+                if (rate != null) result.put("document_exchange_rate", rate);
+                // Sólo cálculo informativo. No ejecutar processExchangeDifference,
+                // doPreProcesar ni generar NC/ND/asientos durante un preview.
+                if (!advance && exchangeRelevant) {
+                    BigDecimal difference = receipt ? model.calculateExchangeDifference()
+                            : model.calculateExchangeDifferencePurchases();
+                    result.put("exchange_difference", difference);
+                }
                 result.put("total", model.getSumaTotalPagarFacturas());
                 result.put("rows", rows);
                 return result;
