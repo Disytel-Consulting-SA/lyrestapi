@@ -292,3 +292,53 @@ de más de cinco certificados ingresados, el preview solicita registrar primero 
 medios con descuento. CORE recorre recursivamente updateDiscounts/removeRetencion
 al cambiar esa prioridad; se evita una carga desproporcionada sin tocar CORE. No
 limita el número de certificados cuando no se cambia dicha prioridad.
+
+
+## Emisión inicial de OP y RC
+
+POST /v1.0/oprc/forms/{formId}/issue utiliza el mismo cuerpo de preview más
+expected_document_no, expected_fingerprint y confirm_partial. El preview devuelve
+issuance con elegibilidad, causa de bloqueo y, cuando corresponde, número no
+reservado y huella de los importes/selecciones/medios y contexto. Se revalida con un
+modelo nuevo antes de reservar numeración. El servidor no confía en los importes
+calculados por la interfaz; compara una huella de los datos reconstruidos.
+
+Un lock transaccional consultivo de PostgreSQL serializa las emisiones de la misma
+compañía por REST incluso entre nodos; no mantiene bloqueadas filas de negocio en
+una conexión diferente de la transacción de CORE. No coordina las operaciones
+realizadas por Swing u otros sistemas que no participen de ese lock. CORE conserva
+sus controles de secuencia, disponibilidad e integridad. Se exige una secuencia
+positiva, automática, sin reutilización; no se emite con un número diferente al
+confirmado. CORE reserva el número separadamente de la transacción de emisión,
+por lo cual pueden existir saltos ante concurrencia o falla, igual que Swing.
+Esto actúa como barrera de reintentos del mismo número, no como registro durable
+independiente de solicitudes idempotentes ni garantía global de exactly-once.
+
+La segunda reconstrucción usa doPreProcesar para inicializar el generador privado
+original de CORE y cargar la selección. El adaptador RC no lo sustituye en esta
+fase. Luego se reproducen los medios y se comparan nuevamente los importes. Se
+aplica validación de pago bloqueado, autorización adicional de OP, perfil y monto
+máximo, confirmación de parcial, permisos de escritura de imputaciones y tablas
+de medios nuevos. doPostProcesar mantiene la transacción de CORE: genera y completa
+los documentos, procesa retenciones y descuentos y confirma/revierte. En caso
+excepcional se revierte cualquier transacción que quede abierta antes de dispose.
+Se confirma el ID y estado de la imputación una vez completada. No se invoca
+mostrarInforme ni se agrega impresión Swing desde REST.
+
+Alcance inicial: operaciones normales con comprobantes y medios en moneda de
+compañía, efectivo y transferencia, retenciones automáticas OP o sufridas RC,
+descuentos/recargos RC. Se exige saldo cero; tolerancias/ajuste automático, cheques,
+tarjetas, aplicación y emisión de anticipos, NC como medio y decisiones de diferencia
+de cambio quedan limitados a preview hasta implementar sus validaciones específicas.
+No se elude una autorización adicional de OP: se informa que se use el cliente
+Libertya. La emisión fiscal y otros componentes externos requieren validación de
+integración específica. No se modifican CORE ni endpoints anteriores.
+
+UI: diálogo de confirmación, bloqueo durante la solicitud, resultado con número e
+ID de imputación, nueva operación sólo después de éxito; ante una respuesta
+incierta se indica verificar el número en Libertya y no se ofrece reintentar. Un
+rechazo explícito exige recalcular el preview. Pruebas pendientes: OP/RC normal y
+parcial, efectivo/transferencia/combinación, retenciones/descuentos, número ocupado,
+perfil sin escritura o con límite, socio bloqueado, autorización por créditos,
+comprobante pagado durante la simulación, rollback y recuperación de respuesta,
+doble clic y dos instancias, regresión de preview y endpoints históricos.

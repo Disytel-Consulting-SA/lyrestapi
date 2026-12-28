@@ -108,6 +108,15 @@ post:
                   rate: {type: string, nullable: true, description: Decimal exacto sin pérdida de precisión}
                   manual: {type: boolean}
               exchange_difference: {type: number, description: Diferencia de cambio informativa calculada por CORE en moneda de compañía; no se emiten documentos ni asientos}
+              issuance:
+                type: object
+                description: Presente en la etapa de medios de pago. Habilitación y confirmación de la emisión inicial sin reservar numeración.
+                properties:
+                  eligible: {type: boolean}
+                  reason: {type: string, nullable: true}
+                  document_no: {type: string, description: Número provisorio a confirmar; no reservado}
+                  fingerprint: {type: string, description: Identificador de la simulación a confirmar}
+                  partial_payment: {type: boolean, description: Requiere confirmar pago parcial según configuración de la entidad}
               payment_total: {type: number, description: Suma de medios calculada por CORE}
               payment_balance: {type: number, description: Saldo provisorio según CORE incluyendo las retenciones y descuentos aplicables}
               payment_discounts: {type: number, description: Descuentos de RC; valor negativo indica recargo}

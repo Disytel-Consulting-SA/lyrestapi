@@ -50,6 +50,19 @@ public class OprcController {
         }
     }
 
+    @PostMapping("/v1.0/oprc/forms/{formId}/issue")
+    public ResponseEntity<?> issue(@PathVariable int formId, @RequestBody OprcSelectionService.IssueRequest body) throws SQLException {
+        try {
+            return ResponseEntity.status(HttpStatus.CREATED).body(service.issue(jwt.infoOf(request), formId, body));
+        } catch (AuthException e) {
+            return forbidden(e);
+        } catch (ModelException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Collections.singletonMap("message", e.getMessage()));
+        } catch (OprcSelectionService.IssueOutcomeUnknownException e) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Collections.singletonMap("message", e.getMessage()));
+        }
+    }
+
     private ResponseEntity<?> forbidden(AuthException e) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Collections.singletonMap("message", e.getMessage()));
     }

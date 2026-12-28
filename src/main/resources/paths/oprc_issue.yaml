@@ -1,0 +1,46 @@
+post:
+  summary: Emite una OP o RC previamente simulado y confirmado
+  description: >
+    Reconstruye y revalida el preview confirmado bajo el perfil contextual.
+    Emisión inicial normal en moneda de compañía con efectivo, transferencia y retenciones.
+    La numeración definitiva, documentos, transacción e imputaciones son administrados por CORE.
+    No reintentar automáticamente ante un resultado incierto; comprobar el número confirmado en Libertya.
+    El número esperado y el fingerprint impiden emitir con una simulación desactualizada.
+  tags: [oprc]
+  operationId: issueOprc
+  parameters:
+    - in: path
+      name: formId
+      required: true
+      schema: {type: integer}
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          allOf:
+            - $ref: './oprc_preview.yaml#/post/requestBody/content/application~1json/schema'
+            - type: object
+              required: [document_type_id, payment_media, expected_document_no, expected_fingerprint]
+              properties:
+                expected_document_no: {type: string, maxLength: 120}
+                expected_fingerprint: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+                confirm_partial: {type: boolean, default: false}
+  responses:
+    "201":
+      description: Comprobante emitido y confirmado por CORE
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [allocation_id, document_no, doc_status]
+            properties:
+              allocation_id: {type: integer}
+              document_no: {type: string}
+              doc_status: {type: string, enum: [CO, CL]}
+    "403":
+      description: Perfil o contexto no autorizado
+    "409":
+      description: Validación rechazada o simulación desactualizada; requiere recalcular
+    "503":
+      description: Resultado no confirmado; verificar el comprobante en Libertya antes de iniciar otra operación

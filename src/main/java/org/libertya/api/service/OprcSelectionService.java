@@ -1,6 +1,7 @@
 package org.libertya.api.service;
 
 import lombok.RequiredArgsConstructor;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.libertya.api.common.ScopedCoreContext;
 import org.libertya.api.repository.FormOptionsRepository;
 import org.libertya.api.common.UserInfo;
@@ -15,6 +16,7 @@ import org.openXpertya.model.MClient;
 import org.openXpertya.model.MAcctSchema;
 import org.openXpertya.model.MAcctSchemaElement;
 import org.openXpertya.model.MInvoice;
+import org.openXpertya.model.MAllocationHdr;
 import org.openXpertya.model.MPreference;
 import org.openXpertya.model.MPOSPaymentMedium;
 import org.openXpertya.model.MEntidadFinanciera;
@@ -33,9 +35,12 @@ import org.openXpertya.model.MRole;
 import org.openXpertya.model.X_AD_Role;
 import org.openXpertya.model.M_Table;
 import org.openXpertya.util.DB;
+import org.openXpertya.util.Trx;
+import org.openXpertya.util.Msg;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.security.MessageDigest;
 import java.math.RoundingMode;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -44,7 +49,7 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.*;
 
-/** Simulación de OP/RC: deuda y medios de pago, sin persistencia ni emisión. */
+/** Reconstrucción de OP/RC; preview sin persistencia y emisión explícita a través de CORE. */
 @Service
 @RequiredArgsConstructor
 public class OprcSelectionService {
@@ -110,6 +115,20 @@ public class OprcSelectionService {
         public List<Selection> selections;
         // null conserva la respuesta de la primera etapa; [] inicia la simulación de medios.
         public List<PaymentMedium> payment_media;
+    }
+
+    public static class IssueRequest extends PreviewRequest {
+        public String expected_document_no;
+        public String expected_fingerprint;
+        public Boolean confirm_partial;
+    }
+
+    /** Un resultado no confirmado no se debe presentar como un rechazo reintentable. */
+    public static class IssueOutcomeUnknownException extends RuntimeException {
+        public IssueOutcomeUnknownException(String documentNo) {
+            super("No se pudo confirmar el resultado de la emisión de " + documentNo
+                    + ". Verifique el comprobante en Libertya antes de iniciar otra operación.");
+        }
     }
 
     private MRole role(UserInfo info) throws AuthException {
@@ -870,7 +889,8 @@ public class OprcSelectionService {
 
         @Override
         protected GeneratorRetenciones getGeneratorRetenciones() {
-            return previewGenerator;
+            // En emisión doPreProcesar inicializa el generador privado original de CORE.
+            return previewGenerator != null ? previewGenerator : super.getGeneratorRetenciones();
         }
     }
 
@@ -1073,13 +1093,14 @@ public class OprcSelectionService {
     }
 
     private void previewPayments(UserInfo info, int orgId, Timestamp date, VOrdenPagoModel model,
-            List<PaymentMedium> media, Integer campaignId, Integer projectId, Integer requestedCurrency, Map<String, Object> result)
+            List<PaymentMedium> media, Integer campaignId, Integer projectId, Integer requestedCurrency, Map<String, Object> result,
+            boolean issuing)
             throws AuthException, SQLException, ModelException {
         boolean receipt = model instanceof VOrdenCobroModel;
         SelectedInvoices selectedInvoices = new SelectedInvoices(model);
-        if (receipt && model.getSumaTotalPagarFacturas().signum() > 0)
+        if (!issuing && receipt && model.getSumaTotalPagarFacturas().signum() > 0)
             ((ReceiptPreviewModel) model).prepare(selectedInvoices, date);
-        GeneratorRetenciones automatic = !receipt && model.isNormalPayment() && model.getSumaTotalPagarFacturas().signum() > 0
+        GeneratorRetenciones automatic = !issuing && !receipt && model.isNormalPayment() && model.getSumaTotalPagarFacturas().signum() > 0
                 ? selectedInvoices.createGenerator(model, date) : null;
         if (media.size() > 100) throw new ModelException("Demasiados medios de pago");
         if (!media.isEmpty() && model.getSumaTotalPagarFacturas().signum() <= 0)
@@ -1321,7 +1342,202 @@ public class OprcSelectionService {
         return rate;
     }
 
+    private static final ObjectMapper ISSUE_JSON = new ObjectMapper();
+
+    private String fingerprint(UserInfo info, int formId, int orgId, PreviewRequest request,
+            String documentNo, Map<String, Object> result, List<Map<String, Object>> rows) throws ModelException {
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("form", formId);
+        snapshot.put("client", info.getClientID());
+        snapshot.put("org", orgId);
+        snapshot.put("role", info.getRoleID());
+        snapshot.put("user", info.getUserID());
+        snapshot.put("number", documentNo);
+        snapshot.put("partner", request.partner_id);
+        snapshot.put("date", request.date);
+        snapshot.put("due_date", request.due_date);
+        snapshot.put("document_type", request.document_type_id);
+        snapshot.put("rule", request.payment_rule);
+        snapshot.put("campaign", request.campaign_id);
+        snapshot.put("project", request.project_id);
+        snapshot.put("media", request.payment_media);
+        List<Map<String, Object>> selected = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            if (positiveDecimal(row.get("company_amount"))) selected.add(row);
+        }
+        selected.sort(Comparator.comparingInt((Map<String, Object> row) -> (Integer) row.get("invoice_id"))
+                .thenComparingInt(row -> (Integer) row.get("schedule_id")));
+        snapshot.put("selected", selected);
+        for (String field : Arrays.asList("currency_id", "total", "payment_total", "payment_balance",
+                "withholding_total", "automatic_withholdings", "payment_discounts", "overdue_charge",
+                "payment_details", "exchange_difference")) {
+            snapshot.put(field, result.get(field));
+        }
+        try {
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(
+                    MessageDigest.getInstance("SHA-256").digest(ISSUE_JSON.writeValueAsBytes(snapshot)));
+        } catch (Exception e) {
+            throw new ModelException("No se pudo preparar la confirmación de emisión");
+        }
+    }
+
+    private boolean positiveDecimal(Object value) {
+        return value instanceof BigDecimal && ((BigDecimal) value).signum() > 0;
+    }
+
+    private boolean nonzeroDecimal(Object value) {
+        return value instanceof BigDecimal && ((BigDecimal) value).signum() != 0;
+    }
+
+    private boolean canWriteTable(UserInfo info, int orgId, String tableName) throws AuthException {
+        MRole role = role(info);
+        M_Table table = M_Table.get(info.getCtx(), tableName);
+        return table != null && role.isTableAccess(table.getAD_Table_ID(), false)
+                && role.isClientAccess(info.getClientID(), false) && role.isOrgAccess(orgId, false);
+    }
+
+    private String issueRestriction(UserInfo info, int orgId, VOrdenPagoModel model, PreviewRequest body,
+            Map<String, Object> result, List<Map<String, Object>> rows) throws AuthException {
+        if (!DB.isPostgreSQL()) return "La emisión inicial requiere PostgreSQL";
+        if (!model.isNormalPayment()) return "La emisión de anticipos todavía no está habilitada";
+        if (body.document_type_id == null || body.document_type_id <= 0)
+            return "Seleccione el tipo de documento";
+        MDocType type = MDocType.get(model.getCtx(), body.document_type_id);
+        if (type == null || !type.isDocNoControlled() || type.isReuseDocumentNo()
+                || type.getDocNoSequence_ID() <= 0)
+            return "La emisión inicial requiere una secuencia automática sin reutilización de números";
+        if (model.getBPartner().ispaymentblocked())
+            return "La entidad comercial tiene el pago bloqueado";
+        if (body.payment_media == null || body.payment_media.isEmpty() || !positiveDecimal(result.get("total")))
+            return "Agregue medios de pago e importe a imputar";
+        if (!(result.get("payment_balance") instanceof BigDecimal) || nonzeroDecimal(result.get("payment_balance")))
+            return "El saldo debe ser cero para emitir";
+        if (nonzeroDecimal(result.get("exchange_difference")) || body.document_exchange_rate != null)
+            return "La emisión con diferencia de cambio todavía no está habilitada";
+        boolean selected = false;
+        for (Map<String, Object> row : rows) {
+            if (!positiveDecimal(row.get("company_amount"))) continue;
+            selected = true;
+            if (!Integer.valueOf(model.C_Currency_ID).equals(row.get("currency_id")))
+                return "La emisión multimoneda todavía no está habilitada";
+        }
+        if (!selected) return "Seleccione comprobantes a imputar";
+        boolean cash = false, transfer = false;
+        for (PaymentMedium item : body.payment_media) {
+            if (item.currency_id != null && item.currency_id != model.C_Currency_ID)
+                return "La emisión multimoneda todavía no está habilitada";
+            if ("cash".equals(item.type)) cash = true;
+            else if ("transfer".equals(item.type)) transfer = true;
+            else if (!model.isSOTrx() || !"withholding".equals(item.type))
+                return "Este medio de pago todavía está habilitado sólo para simulación";
+        }
+        if (!cash && !transfer && model.getSumaRetenciones().signum() <= 0)
+            return "No hay medios de pago o retenciones a imputar";
+        if (!canWriteTable(info, orgId, "C_AllocationHdr") || !canWriteTable(info, orgId, "C_AllocationLine")
+                || (cash && !canWriteTable(info, orgId, "C_CashLine"))
+                || (transfer && !canWriteTable(info, orgId, "C_Payment")))
+            return "El perfil no tiene permisos de escritura para emitir esta operación";
+        if (!model.isSOTrx() && model.isAuthorizations() && model.buscarPagos(body.partner_id)
+                && model.getPaymentAmount() > model.getAmountAdvancedPayment())
+            return "La operación requiere una autorización adicional por anticipos o créditos pendientes; utilice el cliente Libertya";
+        BigDecimal limit = role(info).getpaymentmediumlimit();
+        if (limit != null && limit.signum() > 0 && model.getSumaMediosPago().compareTo(limit) > 0)
+            return "Se supera el importe máximo de pago del perfil";
+        return null;
+    }
+
+    private Map<String, Object> issueReadiness(UserInfo info, int formId, int orgId, VOrdenPagoModel model,
+            PreviewRequest body, Map<String, Object> result, List<Map<String, Object>> rows, String reservedNumber)
+            throws AuthException, ModelException {
+        Map<String, Object> readiness = new LinkedHashMap<>();
+        String reason = issueRestriction(info, orgId, model, body, result, rows);
+        String number = reservedNumber;
+        if (reason == null && number == null) {
+            MDocType type = MDocType.get(model.getCtx(), body.document_type_id);
+            MSequence seq = new MSequence(model.getCtx(), type.getDocNoSequence_ID(), null);
+            if (seq.getIncrementNo() <= 0) reason = "La secuencia no tiene incremento positivo";
+            else number = nextDocumentNoPreview(info, model.getCtx(), body.document_type_id);
+            if (number == null && reason == null) reason = "No hay una numeración automática disponible";
+        }
+        readiness.put("eligible", reason == null);
+        readiness.put("reason", reason);
+        if (reason == null) {
+            readiness.put("document_no", number);
+            readiness.put("partial_payment", model.getPartialPayment());
+            readiness.put("fingerprint", fingerprint(info, formId, orgId, body, number, result, rows));
+        }
+        return readiness;
+    }
+
+    private void verifyConfirmation(IssueRequest request, Map<String, Object> readiness) throws ModelException {
+        if (!Boolean.TRUE.equals(readiness.get("eligible")))
+            throw new ModelException(String.valueOf(readiness.get("reason")));
+        if (!Objects.equals(request.expected_document_no, readiness.get("document_no"))
+                || !Objects.equals(request.expected_fingerprint, readiness.get("fingerprint")))
+            throw new ModelException("La numeración o los importes cambiaron desde la confirmación. Vuelva a simular antes de emitir");
+        if (Boolean.TRUE.equals(readiness.get("partial_payment")) && !Boolean.TRUE.equals(request.confirm_partial))
+            throw new ModelException("Confirme el pago parcial de los comprobantes");
+    }
+
+    private ModelException coreError(VOrdenPagoModel model, int status) {
+        switch (status) {
+            case VOrdenPagoModel.PROCERROR_INSUFFICIENT_INVOICES: return new ModelException("Importe de comprobantes insuficiente");
+            case VOrdenPagoModel.PROCERROR_NOT_SELECTED_BPARTNER: return new ModelException("Seleccione la entidad comercial");
+            case VOrdenPagoModel.PROCERROR_DOCUMENTNO_NOT_SET: return new ModelException("No se pudo obtener el número de documento");
+            case VOrdenPagoModel.PROCERROR_DOCUMENTNO_ALREADY_EXISTS:
+            case VOrdenPagoModel.PROCERROR_DOCUMENTNO_ALREADY_EXISTS_IN_OTHER_PERIOD: return new ModelException("El número de documento ya existe");
+            case VOrdenPagoModel.PROCERROR_DOCUMENTTYPE_NOT_SET: return new ModelException("Seleccione el tipo de documento");
+            case VOrdenPagoModel.PROCERROR_DOCUMENTNO_INVALID: return new ModelException("Número de documento inválido para la secuencia");
+            case VOrdenPagoModel.PROCERROR_BOTH_EXCHANGE_INVOICES: return new ModelException(Msg.parseTranslation(model.getCtx(), "@BothExchangeInvoices@"));
+            case VOrdenPagoModel.PROCERROR_PAYMENTS_AMT_MAX_ALLOWED: return new ModelException("Importe máximo de pago del perfil excedido");
+            case VOrdenPagoModel.PROCERROR_PAYMENTS_AMT_MATCH: return new ModelException("Los importes de pago no coinciden");
+            case VOrdenPagoModel.PROCERROR_PARTNER_WITHOUT_BANKLIST: return new ModelException("El proveedor no tiene sucursal de pago electrónico");
+            default:
+                String message = model.getMsgAMostrar();
+                return new ModelException("CORE rechazó la generación del comprobante"
+                        + (message == null || message.trim().isEmpty() ? "" : ": " + Msg.parseTranslation(model.getCtx(), message)));
+        }
+    }
+
     public Map<String, Object> preview(UserInfo info, int formId, PreviewRequest body)
+            throws AuthException, SQLException, ModelException {
+        return evaluate(info, formId, body, null);
+    }
+
+    public Map<String, Object> issue(UserInfo info, int formId, IssueRequest body)
+            throws AuthException, SQLException, ModelException {
+        receipt(info, formId);
+        if (body == null || body.expected_document_no == null || body.expected_document_no.length() > 120
+                || body.expected_fingerprint == null || !body.expected_fingerprint.matches("[A-Za-z0-9_-]{43}"))
+            throw new ModelException("Se requiere una simulación confirmada antes de emitir");
+        if (!DB.isPostgreSQL()) throw new ModelException("La emisión inicial requiere PostgreSQL");
+        // No se bloquean filas de negocio desde otra conexión: CORE posee su trx de emisión.
+        // El lock de aplicación serializa emisiones REST de la misma compañía entre instancias.
+        Trx guard = Trx.get("REST-OPRC-" + UUID.randomUUID(), true);
+        try {
+            if (!guard.start()) throw new ModelException("No se pudo iniciar el control de emisión");
+            try (PreparedStatement ps = DB.prepareStatement("SELECT pg_try_advisory_xact_lock(?, ?)", guard.getTrxName())) {
+                ps.setInt(1, 0x4f505243);
+                ps.setInt(2, info.getClientID());
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next() || !rs.getBoolean(1)) throw new ModelException("Hay otra emisión en curso para la compañía; vuelva a simular");
+                }
+            }
+            // Primero comprobar con modelos de simulación, sin consumir secuencia.
+            Map<String, Object> preview = evaluate(info, formId, body, null);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> readiness = (Map<String, Object>) preview.get("issuance");
+            if (readiness == null) throw new ModelException("Complete la simulación de medios de pago");
+            verifyConfirmation(body, readiness);
+            // Modelo nuevo y generador privado original de CORE para guardar.
+            return evaluate(info, formId, body, body);
+        } finally {
+            guard.rollback();
+            guard.close(false);
+        }
+    }
+
+    private Map<String, Object> evaluate(UserInfo info, int formId, PreviewRequest body, IssueRequest issuing)
             throws AuthException, SQLException, ModelException {
         boolean receipt = receipt(info, formId);
         if (body == null || body.partner_id == null || body.partner_id <= 0 || body.date == null)
@@ -1448,11 +1664,30 @@ public class OprcSelectionService {
                 }
                 if (!pending.isEmpty()) throw new ModelException("Uno o más comprobantes seleccionados ya no están disponibles");
                 if (receipt) ((VOrdenCobroModel) model).updateOverdueInvoicesCharge();
+                if (issuing != null) {
+                    // Consumir numeración solamente después de la primera validación completa.
+                    // No aceptar otro número si Swing u otro consumidor avanzó la secuencia.
+                    if (!Objects.equals(issuing.expected_document_no,
+                            nextDocumentNoPreview(info, model.getCtx(), body.document_type_id)))
+                        throw new ModelException("Cambió el número de documento. Vuelva a simular");
+                    String number;
+                    try {
+                        number = model.nextDocumentNo();
+                    } catch (Exception e) {
+                        throw new ModelException("No se pudo reservar el número de documento: "
+                                + (e.getMessage() == null ? "verifique la secuencia" : e.getMessage()));
+                    }
+                    if (!Objects.equals(number, issuing.expected_document_no))
+                        throw new ModelException("Cambió el número al reservarlo; no se emitió el comprobante. Vuelva a simular");
+                    model.setDocumentNo(number);
+                    int status = model.doPreProcesar();
+                    if (status != VOrdenPagoModel.PROCERROR_OK) throw coreError(model, status);
+                }
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("currency_id", model.C_Currency_ID);
                 result.put("currency", org.openXpertya.model.MCurrency.get(info.getCtx(), model.C_Currency_ID).getISO_Code());
                 if (body.payment_media != null) previewPayments(info, orgId, date, model, body.payment_media,
-                        body.campaign_id, body.project_id, body.payment_currency_id, result);
+                        body.campaign_id, body.project_id, body.payment_currency_id, result, issuing != null);
                 else if ((body.campaign_id != null && body.campaign_id != 0)
                         || (body.project_id != null && body.project_id != 0))
                     throw new ModelException("Las dimensiones corresponden a la etapa de medios de pago");
@@ -1474,8 +1709,53 @@ public class OprcSelectionService {
                 }
                 result.put("total", model.getSumaTotalPagarFacturas());
                 result.put("rows", rows);
+                if (body.payment_media != null) {
+                    Map<String, Object> readiness = issueReadiness(info, formId, orgId, model, body,
+                            result, rows, issuing == null ? null : model.getDocumentNo());
+                    result.put("issuance", readiness);
+                    if (issuing != null) {
+                        verifyConfirmation(issuing, readiness);
+                        int validation = model.nonBlockingValidations();
+                        if (validation != VOrdenPagoModel.PROCERROR_OK) throw coreError(model, validation);
+                        // CORE genera documentos, imputaciones y retenciones y confirma o revierte.
+                        // No se invoca mostrarInforme (es una vista Swing).
+                        int status;
+                        try {
+                            status = model.doPostProcesar(role(info).getpaymentmediumlimit());
+                        } catch (RuntimeException e) {
+                            throw new IssueOutcomeUnknownException(issuing.expected_document_no);
+                        }
+                        if (status != VOrdenPagoModel.PROCERROR_OK) throw coreError(model, status);
+                        int id = model.m_newlyCreatedC_AllocationHeader_ID;
+                        if (id <= 0) throw new IssueOutcomeUnknownException(issuing.expected_document_no);
+                        MAllocationHdr hdr;
+                        try {
+                            hdr = new MAllocationHdr(model.getCtx(), id, null);
+                            if (hdr.getID() != id || hdr.getAD_Client_ID() != info.getClientID()
+                                    || hdr.getAD_Org_ID() != orgId
+                                    || !issuing.expected_document_no.equals(hdr.getDocumentNo())
+                                    || !Arrays.asList("CO", "CL").contains(hdr.getDocStatus()))
+                                throw new IssueOutcomeUnknownException(issuing.expected_document_no);
+                        } catch (RuntimeException e) {
+                            throw new IssueOutcomeUnknownException(issuing.expected_document_no);
+                        }
+                        Map<String, Object> issued = new LinkedHashMap<>();
+                        issued.put("allocation_id", id);
+                        issued.put("document_no", hdr.getDocumentNo());
+                        issued.put("doc_status", hdr.getDocStatus());
+                        return issued;
+                    }
+                }
                 return result;
             } finally {
+                // Nunca permitir que dispose cierre con commit una trx excepcionalmente abierta.
+                if (issuing != null && model.getTrxName() != null) {
+                    Trx unfinished = Trx.get(model.getTrxName(), false);
+                    if (unfinished != null) {
+                        unfinished.rollback();
+                        unfinished.close(false);
+                    }
+                }
                 model.dispose();
             }
         }
