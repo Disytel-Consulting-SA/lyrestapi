@@ -251,3 +251,38 @@ Validaciones integrales: monedas mixtas, tasa del día/manual/ausente, cuenta y 
 RC de moneda incompatible, crédito y cheque en moneda original, anticipos con tasa
 histórica distinta a la del comprobante, selección/edición/eliminación intercalada,
 regresión de todos los medios en moneda compañía. Todavía sin emisión.
+
+
+## Retenciones, descuentos y recargos: simulación
+
+En OP normal se utiliza GeneratorRetenciones de CORE con la selección efectiva y
+la condición/fecha de pago, incluyendo el neto de NC calculado por el modelo.
+El resultado se agrega a m_retenciones para que getSaldoMediosPago determine el
+saldo. No se calculan en OP adelantada. Las retenciones automáticas se muestran
+como renglones informativos no editables (automatic_withholdings). No se reserva
+numeración ni se invoca save del generador. La emisión deberá calcular nuevamente
+las retenciones dentro de la transacción definitiva.
+
+En RC se agrega el tipo withholding (C_POSPaymentMedium.TENDERTYPE_Retencion)
+con medio configurado por CORE, esquema sufrido autorizado, nro. de certificado,
+fecha e importe. Se limita a moneda de compañía, dado que addRetencion no recibe
+moneda ni tasa. El adaptador privado ReceiptPreviewModel inicializa la factura
+global y el generador en memoria mediante los métodos protegidos que utiliza
+CORE en doPreProcesar, evitando la numeración y persistencia. Invoca addRetencion
+para ingresar los certificados; no los convierte en MedioPago artificialmente.
+Se conserva el orden de payment_details respecto del request; payment_total
+excluye retenciones, withholding_total las totaliza por separado y payment_balance
+incluye su efecto. Se reevalúan registros y permisos en cada request.
+
+En RC se inicializa el modelo interno de descuentos antes de cargar medios,
+se selecciona el esquema aplicable de cada medio o plan de tarjeta con los
+métodos de CORE y se informa descuentos/recargos, además del cargo de organización
+por mora incluido en total. No se emiten NC/ND relacionadas ni se calcula una
+percepción fiscal extra ad hoc; su tratamiento definitivo queda para emisión.
+Los endpoints históricos no cambian. El preview sigue siendo sin escritura.
+
+Pruebas integrales pendientes: OP sin/con esquema, retención por línea, NC parcial,
+OP adelantada; RC configuración de retención habilitada/ausente, certificado
+repetido, esquema ajeno/inactivo, alta/edición/baja, combinación con otros medios,
+medio con descuento de EC/medio de pago/plan de tarjeta, recargos, vencimiento,
+moneda extranjera, regresión de medios ya existentes y ausencia de escrituras.

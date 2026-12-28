@@ -21,6 +21,8 @@ import org.openXpertya.model.MEntidadFinanciera;
 import org.openXpertya.model.MEntidadFinancieraPlan;
 import org.openXpertya.model.MDiscountSchema;
 import org.openXpertya.model.MRefList;
+import org.openXpertya.model.RetencionProcessor;
+import org.openXpertya.process.GeneratorRetenciones;
 import org.openXpertya.model.PO;
 import org.openXpertya.model.MDocType;
 import org.openXpertya.model.MSequence;
@@ -77,6 +79,7 @@ public class OprcSelectionService {
         public Integer bank_id;
         public String drawer_tax_id;
         public Integer plan_id;
+        public Integer withholding_schema_id;
         public String card_bank_code;
         public String card_last4;
         public String coupon_batch;
@@ -365,7 +368,8 @@ public class OprcSelectionService {
         ADVANCE("advance", MPOSPaymentMedium.TENDERTYPE_AdvanceReceipt, X_AD_Role.PAYMENTMEDIUM_PagoAdelantado, true),
         CHECK("check", MPOSPaymentMedium.TENDERTYPE_Check, X_AD_Role.PAYMENTMEDIUM_Cheque, false),
         THIRD_PARTY_CHECK("third_party_check", null, X_AD_Role.PAYMENTMEDIUM_ChequeDeTerceros, false),
-        CARD("card", MPOSPaymentMedium.TENDERTYPE_CreditCard, null, false);
+        CARD("card", MPOSPaymentMedium.TENDERTYPE_CreditCard, null, false),
+        WITHHOLDING("withholding", MPOSPaymentMedium.TENDERTYPE_Retencion, null, false);
 
         final String key, tenderType, roleType;
         final boolean normalOnly;
@@ -743,16 +747,12 @@ public class OprcSelectionService {
         String batch = boundedText(item.coupon_batch, 30, "Lote");
         int installments = plan.getCuotasPago();
         BigDecimal installmentAmount = item.amount.divide(BigDecimal.valueOf(installments), 10, RoundingMode.HALF_UP);
-        MDiscountSchema previous = model.getCurrentGeneralDiscount();
         try {
-            MDiscountSchema schema = model.getDiscountFrom(plan);
-            model.updateGeneralDiscount(schema != null && model.isPaymentMediumDiscountApplicable(schema.getDiscountContextType()) ? schema : null);
+            selectReceiptDiscount(model, model.getDiscountFrom(plan));
             model.addCreditCard(medium, plan, last4, coupon, item.amount, bank, installments, installmentAmount,
                     model.getCampaignID(), model.getProjectID(), currencyId, batch);
         } catch (Exception e) {
             throw new ModelException("No se pudo simular el cobro con tarjeta");
-        } finally {
-            model.updateGeneralDiscount(previous);
         }
     }
 
@@ -815,11 +815,129 @@ public class OprcSelectionService {
         return requested;
     }
 
+    /**
+     * Datos de entrada que CORE utiliza en doPreProcesar. En la simulación no
+     * llamamos a ese método porque también administra la numeración del documento.
+     */
+    private static class SelectedInvoices {
+        final Vector<Integer> ids = new Vector<>();
+        final Vector<BigDecimal> amounts = new Vector<>();
+        final Vector<BigDecimal> originalAmounts = new Vector<>();
+        final Vector<VOrdenPagoModel.ResultItemFactura> rows = new Vector<>();
+
+        SelectedInvoices(VOrdenPagoModel model) {
+            for (Object entry : model.m_facturas) {
+                VOrdenPagoModel.ResultItemFactura row = (VOrdenPagoModel.ResultItemFactura) entry;
+                if (row.getManualAmtClientCurrency().signum() <= 0) continue;
+                ids.add((Integer) row.getItem(model.m_facturasTableModel.getIdColIdx()));
+                amounts.add(row.getManualAmtClientCurrency());
+                originalAmounts.add(row.getManualAmount());
+                rows.add(row);
+            }
+        }
+
+        GeneratorRetenciones createGenerator(VOrdenPagoModel model, Timestamp date) {
+            GeneratorRetenciones generator = new GeneratorRetenciones(model.getBPartner().getID(),
+                    ids, amounts, model.getSumaTotalPagarFacturas(), model.isSOTrx(), date, model.getPaymentRule());
+            generator.setTrxName(model.getTrxName());
+            return generator;
+        }
+    }
+
+    /** Adaptador sólo para preview: inicializa las mismas estructuras en memoria que Swing. */
+    private static class ReceiptPreviewModel extends VOrdenCobroModel {
+        private GeneratorRetenciones previewGenerator;
+        private boolean assumeDiscount;
+
+        void assumeDiscount(boolean value) {
+            if (isNormalPayment() && assumeDiscount != value) {
+                setAssumeGeneralDiscountAdded(value);
+                assumeDiscount = value;
+            }
+        }
+
+        void prepare(SelectedInvoices selected, Timestamp date) {
+            updateInvoicesModel(selected.ids, selected.amounts, selected.originalAmounts, selected.rows);
+            updateAditionalInfo();
+            previewGenerator = selected.createGenerator(this, date);
+            m_retenciones = previewGenerator.getRetenciones();
+        }
+
+        @Override
+        protected GeneratorRetenciones getGeneratorRetenciones() {
+            return previewGenerator;
+        }
+    }
+
+    private List<Map<String, Object>> withholdingSchemas(UserInfo info, int orgId, VOrdenCobroModel model)
+            throws AuthException, SQLException {
+        MRole role = role(info);
+        M_Table table = M_Table.get(info.getCtx(), "C_RetencionSchema");
+        List<Map<String, Object>> result = new ArrayList<>();
+        if (!role.isTableAccess(table.getAD_Table_ID(), true) || !role.isClientAccess(info.getClientID(), false))
+            return result;
+        String sql = "SELECT C_RetencionSchema_ID, Name FROM C_RetencionSchema WHERE IsActive='Y' AND AD_Client_ID=?"
+                + " AND AD_Org_ID IN (" + (role.isOrgAccess(0, false) ? "0," : "") + "?) AND ("
+                + model.getRetencionSqlValidation() + ") AND ("
+                + RecordAccessFilter.where(role, table, "C_RetencionSchema") + ") ORDER BY Name, C_RetencionSchema_ID";
+        try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
+            ps.setInt(1, info.getClientID());
+            ps.setInt(2, orgId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", rs.getInt(1));
+                    item.put("name", rs.getString(2));
+                    result.add(item);
+                }
+            }
+        }
+        return result;
+    }
+
+    private RetencionProcessor simulateWithholding(VOrdenCobroModel model, PaymentCatalog catalog, PaymentMedium item)
+            throws ModelException {
+        requireOption(catalog.withholdingSchemas, item.withholding_schema_id, "Esquema de retención no disponible");
+        if (catalog.configurations.get(PaymentKind.WITHHOLDING).stream()
+                .noneMatch(m -> Integer.valueOf(m.getID()).equals(item.payment_medium_id)))
+            throw new ModelException("Seleccione un medio de cobro configurado para retenciones");
+        String number = boundedText(item.reference, 60, "Número de retención");
+        if (number.isEmpty()) throw new ModelException("Complete el número de retención");
+        Timestamp date;
+        try {
+            date = Timestamp.valueOf(LocalDate.parse(item.date).atStartOfDay());
+        } catch (RuntimeException e) {
+            throw new ModelException("Fecha de retención inválida");
+        }
+        int previous = model.m_retenciones.size();
+        try {
+            // CORE crea el procesador de retención sufrida, no un MedioPago.
+            model.addRetencion(item.withholding_schema_id, number, item.amount, date,
+                    model.getProjectID(), model.getCampaignID());
+            if (model.m_retenciones.size() != previous + 1)
+                throw new ModelException("No se pudo incorporar la retención");
+            RetencionProcessor processor = model.m_retenciones.get(previous);
+            if (processor.getAmount() == null || processor.getAmount().compareTo(item.amount) != 0)
+                throw new ModelException("CORE no aceptó el importe de la retención");
+            return processor;
+        } catch (Exception e) {
+            throw new ModelException("Retención inválida: " + org.openXpertya.util.Msg.parseTranslation(model.getCtx(),
+                    e.getMessage() == null ? "Verifique el esquema de retención" : e.getMessage()));
+        }
+    }
+
+    private void selectReceiptDiscount(VOrdenCobroModel model, MDiscountSchema schema) {
+        boolean applicable = schema != null && model.isPaymentMediumDiscountApplicable(schema.getDiscountContextType());
+        model.updateGeneralDiscount(applicable ? schema : null);
+        ((ReceiptPreviewModel) model).assumeDiscount(applicable);
+    }
+
     private static class PaymentCatalog {
         Map<PaymentKind, List<MPOSPaymentMedium>> configurations;
         Map<String, PaymentKind> enabled;
         List<Map<String, Object>> cash, banks, credits, advances, cashAdvances, checks, checkBanks, thirdChecks;
         CardCatalog cards;
+        List<Map<String, Object>> withholdingSchemas;
         Map<String, Object> options;
     }
 
@@ -864,7 +982,8 @@ public class OprcSelectionService {
         Map<String, PaymentKind> enabled = new LinkedHashMap<>();
         for (PaymentKind kind : PaymentKind.values()) {
             if (receipt && kind == PaymentKind.THIRD_PARTY_CHECK) continue;
-            if (!receipt && kind == PaymentKind.CARD) continue;
+            if (!receipt && (kind == PaymentKind.CARD || kind == PaymentKind.WITHHOLDING)) continue;
+            if (kind == PaymentKind.WITHHOLDING && currencyId != model.C_Currency_ID) continue;
             List<MPOSPaymentMedium> configured = receiptMedia(info, orgId, model, kind.tenderType, currencyId);
             configurations.put(kind, configured);
             if (kind.normalOnly && !model.isNormalPayment()) continue;
@@ -891,6 +1010,9 @@ public class OprcSelectionService {
                 ? cardCatalog(info, orgId, (VOrdenCobroModel) model, configurations.get(PaymentKind.CARD))
                 : new CardCatalog();
         if (cards.media.isEmpty()) enabled.remove("card");
+        List<Map<String, Object>> withholdingSchemas = enabled.containsKey("withholding")
+                ? withholdingSchemas(info, orgId, (VOrdenCobroModel) model) : Collections.emptyList();
+        if (withholdingSchemas.isEmpty()) enabled.remove("withholding");
         Map<String, Object> options = new LinkedHashMap<>();
         options.put("available_types", new ArrayList<>(enabled.keySet()));
         options.put("currency_id", currencyId);
@@ -910,6 +1032,8 @@ public class OprcSelectionService {
         if (receipt) {
             options.put("card_media", cards.media);
             options.put("card_banks", cards.banks);
+            options.put("withholding_media", mediumOptions(configurations.getOrDefault(PaymentKind.WITHHOLDING, Collections.emptyList())));
+            options.put("withholding_schemas", withholdingSchemas);
         }
         PaymentCatalog catalog = new PaymentCatalog();
         catalog.enabled = enabled;
@@ -923,6 +1047,7 @@ public class OprcSelectionService {
         catalog.checkBanks = checkBanks;
         catalog.thirdChecks = thirdChecks;
         catalog.cards = cards;
+        catalog.withholdingSchemas = withholdingSchemas;
         catalog.options = options;
         return catalog;
     }
@@ -945,13 +1070,18 @@ public class OprcSelectionService {
     private void previewPayments(UserInfo info, int orgId, Timestamp date, VOrdenPagoModel model,
             List<PaymentMedium> media, Integer campaignId, Integer projectId, Integer requestedCurrency, Map<String, Object> result)
             throws AuthException, SQLException, ModelException {
+        boolean receipt = model instanceof VOrdenCobroModel;
+        SelectedInvoices selectedInvoices = new SelectedInvoices(model);
+        if (receipt && model.getSumaTotalPagarFacturas().signum() > 0)
+            ((ReceiptPreviewModel) model).prepare(selectedInvoices, date);
+        GeneratorRetenciones automatic = !receipt && model.isNormalPayment() && model.getSumaTotalPagarFacturas().signum() > 0
+                ? selectedInvoices.createGenerator(model, date) : null;
         if (media.size() > 100) throw new ModelException("Demasiados medios de pago");
         if (!media.isEmpty() && model.getSumaTotalPagarFacturas().signum() <= 0)
             throw new ModelException("Seleccione un importe a pagar o cobrar");
         Map<String, List<Map<String, Object>>> dimensions = paymentDimensions(info, orgId, model);
         model.setCampaignID(paymentDimensionId(dimensions, PaymentDimension.CAMPAIGN, campaignId));
         model.setProjectID(paymentDimensionId(dimensions, PaymentDimension.PROJECT, projectId));
-        boolean receipt = model instanceof VOrdenCobroModel;
         List<Map<String, Object>> currencies = paymentCurrencies(info, orgId, model);
         int selectedCurrency = requestedCurrency == null ? model.C_Currency_ID : requestedCurrency;
         requireOption(currencies, selectedCurrency, "Moneda de pago no disponible");
@@ -969,8 +1099,12 @@ public class OprcSelectionService {
         Map<Integer, Integer> nextCheckNumbers = new HashMap<>();
         Set<String> usedCheckNumbers = new HashSet<>();
         Set<Integer> usedPayments = new HashSet<>();
+        Set<String> usedWithholdings = new HashSet<>();
+        Map<Integer, RetencionProcessor> manualWithholdings = new HashMap<>();
+        int inputIndex = -1;
 
         for (PaymentMedium item : media) {
+            inputIndex++;
             if (item == null) throw new ModelException("Medio de pago inválido");
             int currencyId = item.currency_id == null ? model.C_Currency_ID : item.currency_id;
             PaymentCatalog catalog = catalogs.get(currencyId);
@@ -979,8 +1113,22 @@ public class OprcSelectionService {
             if (kind == null || !validAmount(item.amount) || item.amount.signum() <= 0)
                 throw new ModelException("Medio de pago no habilitado o importe inválido");
             BigDecimal rate = paymentRate(model, currencyId, item, kind, receipt);
+            if (receipt && kind != PaymentKind.CARD && kind != PaymentKind.WITHHOLDING) {
+                VOrdenCobroModel rc = (VOrdenCobroModel) model;
+                MPOSPaymentMedium configured = catalog.configurations.get(kind).stream()
+                        .filter(m -> Integer.valueOf(m.getID()).equals(item.payment_medium_id)).findFirst().orElse(null);
+                if (configured == null) throw new ModelException("Seleccione un medio de cobro configurado");
+                selectReceiptDiscount(rc, rc.getDiscountFrom(configured));
+            }
             VOrdenPagoModel.MedioPago payment;
             switch (kind) {
+                case WITHHOLDING: {
+                    if (!usedWithholdings.add(item.withholding_schema_id + ":" + (item.reference == null ? "" : item.reference.trim())))
+                        throw new ModelException("Certificado de retención repetido");
+                    selectReceiptDiscount((VOrdenCobroModel) model, null);
+                    manualWithholdings.put(inputIndex, simulateWithholding((VOrdenCobroModel) model, catalog, item));
+                    continue;
+                }
                 case CASH: {
                     requireOption(catalog.cash, item.account_id, "Caja no disponible");
                     VOrdenPagoModel.MedioPagoEfectivo value = model.getNuevoMedioPagoEfectivo();
@@ -1085,6 +1233,22 @@ public class OprcSelectionService {
             if (payment.getImporte() == null) throw new ModelException("No se pudo convertir el medio de pago a la moneda de la compañía");
             model.addMedioPago(payment);
         }
+        if (receipt && !media.isEmpty()) selectReceiptDiscount((VOrdenCobroModel) model, null);
+        if (automatic != null) {
+            // Igualmente que calculateRetencions de CORE, considerar todas las NC aplicadas.
+            model.recalculateNetAmountNCFromCredits();
+            automatic.evaluarRetencionPorLineaFC(model.getNetAmountNC());
+            model.m_retenciones = automatic.getRetenciones();
+        }
+        List<Map<String, Object>> automaticWithholdings = new ArrayList<>();
+        if (!receipt) for (RetencionProcessor processor : model.m_retenciones) {
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("name", processor.getRetencionSchemaName());
+            detail.put("amount", processor.getAmount());
+            automaticWithholdings.add(detail);
+        }
+        result.put("automatic_withholdings", automaticWithholdings);
+        result.put("withholding_total", model.getSumaRetenciones());
         Map<Integer, Map<String, Object>> optionsByCurrency = new LinkedHashMap<>();
         for (Map.Entry<Integer, PaymentCatalog> entry : catalogs.entrySet())
             optionsByCurrency.put(entry.getKey(), entry.getValue().options);
@@ -1094,8 +1258,18 @@ public class OprcSelectionService {
         result.put("payment_options_by_currency", optionsByCurrency);
         result.put("payment_currencies", currencies);
         List<Map<String, Object>> details = new ArrayList<>();
+        int paymentIndex = 0;
         for (int i = 0; i < media.size(); i++) {
-            VOrdenPagoModel.MedioPago payment = model.getMedioPago(i);
+            RetencionProcessor withholding = manualWithholdings.get(i);
+            if (withholding != null) {
+                Map<String, Object> detail = new LinkedHashMap<>();
+                detail.put("currency_id", model.C_Currency_ID);
+                detail.put("company_amount", withholding.getAmount());
+                detail.put("exchange_rate", null);
+                details.add(detail);
+                continue;
+            }
+            VOrdenPagoModel.MedioPago payment = model.getMedioPago(paymentIndex++);
             BigDecimal converted = payment.getImporte();
             if (converted == null) throw new ModelException("No se pudo convertir el medio a la moneda de la compañía");
             Map<String, Object> detail = new LinkedHashMap<>();
@@ -1110,7 +1284,10 @@ public class OprcSelectionService {
         result.put("payment_details", details);
         result.put("payment_total", model.getSumaMediosPago());
         result.put("payment_balance", model.getSaldoMediosPago());
-        if (receipt) result.put("payment_discounts", ((VOrdenCobroModel) model).getSumaDescuentos());
+        if (receipt) {
+            result.put("payment_discounts", ((VOrdenCobroModel) model).getSumaDescuentos());
+            result.put("overdue_charge", ((VOrdenCobroModel) model).getOrgCharge());
+        }
     }
 
     private void applyDocumentExchangeRate(VOrdenPagoModel model, DocumentExchangeRate requested)
@@ -1177,7 +1354,7 @@ public class OprcSelectionService {
                     || (receipt ? !partner.isCustomer() : !partner.isVendor()))
                 throw new ModelException("Entidad comercial no disponible");
             ClientOrgAuth.validate(info, partner);
-            VOrdenPagoModel model = receipt ? new VOrdenCobroModel() : new VOrdenPagoModel();
+            VOrdenPagoModel model = receipt ? new ReceiptPreviewModel() : new VOrdenPagoModel();
             try {
                 model.setActualizarFacturasAuto(false);
                 model.setFechaOP(date);
@@ -1265,6 +1442,7 @@ public class OprcSelectionService {
                     rows.add(item);
                 }
                 if (!pending.isEmpty()) throw new ModelException("Uno o más comprobantes seleccionados ya no están disponibles");
+                if (receipt) ((VOrdenCobroModel) model).updateOverdueInvoicesCharge();
                 Map<String, Object> result = new LinkedHashMap<>();
                 result.put("currency_id", model.C_Currency_ID);
                 result.put("currency", org.openXpertya.model.MCurrency.get(info.getCtx(), model.C_Currency_ID).getISO_Code());

@@ -3,7 +3,7 @@ post:
   description: >
     Operación sin persistencia. Reconstruye VOrdenPagoModel o VOrdenCobroModel
     con el contexto actual; no reserva numeración, no emite documentos y permite simular efectivo, transferencia, notas de crédito, aplicación de anticipos, cheques y tarjetas de crédito (RC) en moneda de compañía o extranjera según el medio si se informa
-    payment_media. No calcula todavía retenciones ni emite documentos.
+    payment_media. Calcula retenciones de OP normal y admite certificados de retención sufrida en RC, así como descuentos/recargos de RC. No emite documentos.
   tags: [oprc]
   operationId: previewOprcSelection
   parameters:
@@ -65,17 +65,19 @@ post:
                   - required: [account_id]
                   - required: [source_id]
                   - required: [plan_id]
+                  - required: [withholding_schema_id]
                 properties:
-                  type: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check, card]}
+                  type: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check, card, withholding]}
                   currency_id: {type: integer, description: Moneda original del medio; por defecto compañía}
                   exchange_rate: {type: number, minimum: 0, exclusiveMinimum: true, description: Tasa propia opcional sólo para efectivo, transferencia y cheque de OP en moneda extranjera. Los anticipos bancarios utilizan su tasa histórica de CORE.}
                   account_id: {type: integer, description: C_Cash_ID, C_BankAccount_ID o C_BankAccountDoc_ID según tipo y circuito}
                   source_id: {type: integer, description: C_Invoice_ID para credit, identificador del anticipo para advance o C_Payment_ID para third_party_check}
                   source_kind: {type: string, enum: [payment, cash], description: Obligatorio para advance; identifica C_Payment o C_CashLine}
                   payment_medium_id: {type: integer, description: C_POSPaymentMedium_ID requerido para RC}
+                  withholding_schema_id: {type: integer, description: C_RetencionSchema_ID de retención sufrida; obligatorio para withholding en RC y moneda de compañía}
                   amount: {type: number, exclusiveMinimum: true, minimum: 0, description: Importe en la moneda original del medio}
-                  reference: {type: string, maxLength: 255, description: Obligatorio para transferencia y cheque manual; máximo 20 caracteres para cheque, numeración automática sin reserva; cupón opcional de hasta 30 caracteres para tarjeta}
-                  date: {type: string, format: date, description: Fecha de transferencia o emisión de cheque}
+                  reference: {type: string, maxLength: 255, description: Obligatorio para transferencia y cheque manual; máximo 20 caracteres para cheque, numeración automática sin reserva; cupón opcional de hasta 30 caracteres para tarjeta; obligatorio y hasta 60 caracteres para certificado de retención}
+                  date: {type: string, format: date, description: Fecha de transferencia, emisión de cheque o certificado de retención}
                   due_date: {type: string, format: date, description: Vencimiento de cheque}
                   payee: {type: string, maxLength: 60}
                   bank_name: {type: string, maxLength: 255}
@@ -107,8 +109,18 @@ post:
                   manual: {type: boolean}
               exchange_difference: {type: number, description: Diferencia de cambio informativa calculada por CORE en moneda de compañía; no se emiten documentos ni asientos}
               payment_total: {type: number, description: Suma de medios calculada por CORE}
-              payment_balance: {type: number, description: Saldo provisorio según CORE sin retenciones}
-              payment_discounts: {type: number, description: Sólo RC}
+              payment_balance: {type: number, description: Saldo provisorio según CORE incluyendo las retenciones y descuentos aplicables}
+              payment_discounts: {type: number, description: Descuentos de RC; valor negativo indica recargo}
+              withholding_total: {type: number, description: Total de retenciones calculadas o sufridas en moneda de compañía; no incluido en payment_total}
+              overdue_charge: {type: number, description: Sólo RC; cargo de organización por vencimiento incluido en total}
+              automatic_withholdings:
+                type: array
+                description: Retenciones automáticas de OP normal, no editables; se recalculan por CORE.
+                items:
+                  type: object
+                  properties:
+                    name: {type: string}
+                    amount: {type: number}
               payment_currencies:
                 type: array
                 description: Monedas autorizadas según CORE y tasa del día propuesta por CORE.
@@ -120,7 +132,7 @@ post:
                     rate: {type: string, nullable: true}
               payment_details:
                 type: array
-                description: Equivalentes de los medios aceptados por CORE en el mismo orden del request.
+                description: Equivalentes de los medios aceptados por CORE en el mismo orden del request, incluyendo las retenciones sufridas.
                 items:
                   type: object
                   properties:
@@ -153,7 +165,7 @@ post:
                   available_types:
                     type: array
                     description: Tipos implementados y habilitados según el modelo, contexto y perfil.
-                    items: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check, card]}
+                    items: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check, card, withholding]}
                   cash_accounts:
                     type: array
                     items:
@@ -250,6 +262,20 @@ post:
                         bank_id: {type: integer}
                         bank_name: {type: string, nullable: true}
                         check_deadline: {type: string, nullable: true}
+                  withholding_media:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
+                  withholding_schemas:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
                   card_media:
                     type: array
                     description: Medios de tarjeta autorizados configurados para RC
