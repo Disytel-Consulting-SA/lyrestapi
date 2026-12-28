@@ -61,6 +61,22 @@ post:
                 emit: {type: boolean}
                 include: {type: boolean}
                 document_type_id: {type: integer, default: 0}
+            suggest_payment:
+              type: object
+              description: >
+                Sólo para sugerir el importe del medio aún no incorporado. Requiere
+                payment_media con los medios existentes (sin el medio que se está editando),
+                y payment_currency_id de la moneda del candidato. No agrega el medio,
+                no emite ni devuelve una confirmación de emisión.
+              required: [type]
+              properties:
+                type: {type: string, enum: [cash, transfer, credit, advance, check, card]}
+                currency_id: {type: integer, description: Si se informa debe coincidir con payment_currency_id}
+                exchange_rate: {type: number, minimum: 0, exclusiveMinimum: true}
+                payment_medium_id: {type: integer, description: Medio de cobro configurado para RC}
+                source_id: {type: integer, description: Nota de crédito o anticipo seleccionado}
+                source_kind: {type: string, enum: [payment, cash]}
+                plan_id: {type: integer, description: Plan de tarjeta seleccionado}
             payment_media:
               type: array
               maxItems: 100
@@ -139,7 +155,7 @@ post:
                         name: {type: string}
               issuance:
                 type: object
-                description: Presente en la etapa de medios de pago. Habilitación y confirmación de la emisión sin reservar numeración.
+                description: Presente en la etapa de medios de pago salvo al solicitar suggest_payment. Habilitación y confirmación de la emisión sin reservar numeración.
                 properties:
                   eligible: {type: boolean}
                   reason: {type: string, nullable: true}
@@ -157,6 +173,14 @@ post:
                       reason: {type: string}
                       pending_count: {type: integer}
                       applied_count: {type: integer}
+              payment_suggestion:
+                type: object
+                description: Sólo cuando se solicita suggest_payment; importe decimal sugerido en la moneda del medio.
+                required: [currency_id, amount, exchange_rate]
+                properties:
+                  currency_id: {type: integer}
+                  amount: {type: string}
+                  exchange_rate: {type: string, nullable: true}
               payment_total: {type: number, description: Suma de medios calculada por CORE}
               payment_balance: {type: number, description: Saldo provisorio según CORE incluyendo las retenciones y descuentos aplicables}
               payment_discounts: {type: number, description: Descuentos de RC; valor negativo indica recargo}

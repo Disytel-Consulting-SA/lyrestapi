@@ -131,6 +131,8 @@ public class OprcSelectionService {
         public List<Selection> selections;
         // null conserva la respuesta de la primera etapa; [] inicia la simulación de medios.
         public List<PaymentMedium> payment_media;
+        // Sólo preview: referencia del medio aún no cargado, sin importe.
+        public PaymentMedium suggest_payment;
     }
 
     public static class IssueRequest extends PreviewRequest {
@@ -1149,7 +1151,7 @@ public class OprcSelectionService {
 
     private void previewPayments(UserInfo info, int orgId, Timestamp date, VOrdenPagoModel model,
             List<PaymentMedium> media, Integer campaignId, Integer projectId, Integer requestedCurrency, Map<String, Object> result,
-            boolean issuing, ExchangeResolution exchangeResolution)
+            boolean issuing, ExchangeResolution exchangeResolution, PaymentMedium suggestion)
             throws AuthException, SQLException, ModelException {
         boolean receipt = model instanceof VOrdenCobroModel;
         SelectedInvoices selectedInvoices = new SelectedInvoices(model);
@@ -1162,7 +1164,7 @@ public class OprcSelectionService {
         GeneratorRetenciones automatic = !issuing && !receipt && model.isNormalPayment() && model.getSumaTotalPagarFacturas().signum() > 0
                 ? selectedInvoices.createGenerator(model, date) : null;
         if (media.size() > 100) throw new ModelException("Demasiados medios de pago");
-        if (!media.isEmpty() && model.getSumaTotalPagarFacturas().signum() <= 0)
+        if ((!media.isEmpty() || suggestion != null) && model.getSumaTotalPagarFacturas().signum() <= 0)
             throw new ModelException("Seleccione un importe a pagar o cobrar");
         Map<String, List<Map<String, Object>>> dimensions = paymentDimensions(info, orgId, model);
         model.setCampaignID(paymentDimensionId(dimensions, PaymentDimension.CAMPAIGN, campaignId));
@@ -1381,6 +1383,88 @@ public class OprcSelectionService {
             result.put("payment_discounts", ((VOrdenCobroModel) model).getSumaDescuentos());
             result.put("overdue_charge", ((VOrdenCobroModel) model).getOrgCharge());
         }
+        if (suggestion != null)
+            result.put("payment_suggestion", suggestAmount(model, catalogs.get(selectedCurrency), selectedCurrency,
+                    suggestion, usedCredits, usedPayments, usedCashAdvances));
+    }
+
+    /**
+     * Sólo sobre el modelo efímero de preview. La interfaz envía los medios ya
+     * aceptados (sin el que se está editando). No agrega el candidato ni reserva
+     * numeración; el preview normal vuelve a validar al guardarlo.
+     */
+    private Map<String, Object> suggestAmount(VOrdenPagoModel model, PaymentCatalog catalog, int currencyId,
+            PaymentMedium candidate, Set<Integer> usedCredits, Set<Integer> usedPayments, Set<Integer> usedCashAdvances)
+            throws ModelException {
+        boolean receipt = model instanceof VOrdenCobroModel;
+        PaymentKind kind = catalog.enabled.get(candidate.type);
+        if (kind == null || kind == PaymentKind.THIRD_PARTY_CHECK || kind == PaymentKind.WITHHOLDING
+                || (candidate.currency_id != null && candidate.currency_id != currencyId))
+            throw new ModelException("El medio no admite una sugerencia de saldo");
+        BigDecimal rate = paymentRate(model, currencyId, candidate, kind, receipt);
+        BigDecimal available = null;
+        if (kind == PaymentKind.CREDIT) {
+            Map<String, Object> source = option(catalog.credits, candidate.source_id, "Seleccione una nota de crédito disponible");
+            if (usedCredits.contains(candidate.source_id)) throw new ModelException("Nota de crédito ya aplicada");
+            available = (BigDecimal) source.get("available");
+        } else if (kind == PaymentKind.ADVANCE) {
+            boolean cash = "cash".equals(candidate.source_kind);
+            if (!cash && !"payment".equals(candidate.source_kind))
+                throw new ModelException("Seleccione el origen del anticipo");
+            Map<String, Object> source = option(cash ? catalog.cashAdvances : catalog.advances,
+                    candidate.source_id, "Seleccione un anticipo disponible");
+            if ((cash ? usedCashAdvances : usedPayments).contains(candidate.source_id))
+                throw new ModelException("Anticipo ya aplicado");
+            available = (BigDecimal) source.get("available");
+            if (!cash && currencyId != model.C_Currency_ID)
+                rate = model.getTasaAnticipo(candidate.source_id, currencyId);
+        }
+        if (receipt) {
+            VOrdenCobroModel rc = (VOrdenCobroModel) model;
+            MDiscountSchema schema;
+            if (kind == PaymentKind.CARD) {
+                MPOSPaymentMedium medium = catalog.cards.configured.get(candidate.payment_medium_id);
+                MEntidadFinancieraPlan plan = medium == null ? null :
+                        catalog.cards.plans.get(medium.getID()).get(candidate.plan_id);
+                if (plan == null) throw new ModelException("Seleccione un medio de cobro y plan vigentes");
+                schema = rc.getDiscountFrom(plan);
+            } else {
+                MPOSPaymentMedium medium = catalog.configurations.get(kind).stream()
+                        .filter(m -> Integer.valueOf(m.getID()).equals(candidate.payment_medium_id)).findFirst().orElse(null);
+                if (medium == null) throw new ModelException("Seleccione un medio de cobro configurado");
+                schema = rc.getDiscountFrom(medium);
+            }
+            // Mismo criterio de Swing al cambiar el medio/plan: CORE decide
+            // prioridades de descuento, no un porcentaje calculado por REST.
+            selectReceiptDiscount(rc, schema);
+        }
+        BigDecimal balance = model.getSaldoMediosPago();
+        if (receipt) {
+            VOrdenCobroModel rc = (VOrdenCobroModel) model;
+            MDiscountSchema applied = rc.getCurrentGeneralDiscount();
+            if (applied != null && model.isNormalPayment())
+                balance = rc.getToPayAmount(applied);
+        }
+        if (balance == null) throw new ModelException("No se pudo calcular el saldo");
+        int precision = org.openXpertya.model.MCurrency.getStdPrecision(model.getCtx(), currencyId);
+        if (precision < 0 || precision > 8) throw new ModelException("Precisión de moneda no soportada");
+        BigDecimal amount = balance.max(BigDecimal.ZERO);
+        if (currencyId != model.C_Currency_ID) {
+            if (rate == null && kind != PaymentKind.ADVANCE) rate = model.getTasaDelDia(currencyId);
+            if (rate == null || rate.signum() <= 0)
+                throw new ModelException("No se pudo determinar la tasa aplicable al medio");
+            amount = amount.divide(rate, precision, RoundingMode.HALF_UP);
+        } else {
+            amount = amount.setScale(precision, RoundingMode.HALF_UP);
+        }
+        if (available != null && amount.compareTo(available) > 0)
+            amount = available.max(BigDecimal.ZERO).setScale(precision, RoundingMode.DOWN);
+        if (!validAmount(amount)) throw new ModelException("Importe sugerido fuera de rango");
+        Map<String, Object> suggestion = new LinkedHashMap<>();
+        suggestion.put("currency_id", currencyId);
+        suggestion.put("amount", amount.toPlainString());
+        suggestion.put("exchange_rate", rate == null ? null : rate.toPlainString());
+        return suggestion;
     }
 
     private void applyDocumentExchangeRate(VOrdenPagoModel model, DocumentExchangeRate requested)
@@ -1723,7 +1807,7 @@ public class OprcSelectionService {
     public Map<String, Object> issue(UserInfo info, int formId, IssueRequest body)
             throws AuthException, SQLException, ModelException {
         receipt(info, formId);
-        if (body == null || body.expected_document_no == null || body.expected_document_no.length() > 120
+        if (body == null || body.suggest_payment != null || body.expected_document_no == null || body.expected_document_no.length() > 120
                 || body.expected_fingerprint == null || !body.expected_fingerprint.matches("[A-Za-z0-9_-]{43}"))
             throw new ModelException("Se requiere una simulación confirmada antes de emitir");
         if (!DB.isPostgreSQL()) throw new ModelException("La emisión inicial requiere PostgreSQL");
@@ -1763,6 +1847,8 @@ public class OprcSelectionService {
         boolean receipt = receipt(info, formId);
         if (body == null || body.partner_id == null || body.partner_id <= 0 || body.date == null)
             throw new ModelException("Complete la entidad comercial y la fecha");
+        if (body.suggest_payment != null && body.payment_media == null)
+            throw new ModelException("La sugerencia requiere una lista de medios de pago");
         int orgId = authorizedOrg(info, body.org_id, organizations(info));
         boolean advance = Boolean.TRUE.equals(body.advance);
         BigDecimal advanceAmount = body.advance_amount == null ? BigDecimal.ZERO : body.advance_amount;
@@ -1908,7 +1994,7 @@ public class OprcSelectionService {
                 result.put("currency_id", model.C_Currency_ID);
                 result.put("currency", org.openXpertya.model.MCurrency.get(info.getCtx(), model.C_Currency_ID).getISO_Code());
                 if (body.payment_media != null) previewPayments(info, orgId, date, model, body.payment_media,
-                        body.campaign_id, body.project_id, body.payment_currency_id, result, issuing != null, body.exchange_resolution);
+                        body.campaign_id, body.project_id, body.payment_currency_id, result, issuing != null, body.exchange_resolution, body.suggest_payment);
                 else if ((body.campaign_id != null && body.campaign_id != 0)
                         || (body.project_id != null && body.project_id != 0))
                     throw new ModelException("Las dimensiones corresponden a la etapa de medios de pago");
@@ -1926,7 +2012,7 @@ public class OprcSelectionService {
                     configureExchange(info, model, null, result);
                 result.put("total", model.getSumaTotalPagarFacturas());
                 result.put("rows", rows);
-                if (body.payment_media != null) {
+                if (body.payment_media != null && body.suggest_payment == null) {
                     Map<String, Object> readiness = issueReadiness(info, formId, orgId, model, body,
                             result, rows, issuing == null ? null : model.getDocumentNo());
                     result.put("issuance", readiness);

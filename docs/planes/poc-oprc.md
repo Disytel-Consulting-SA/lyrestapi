@@ -154,7 +154,7 @@ muy grandes y validación final transaccional se pueden abordar después.
 
 ## Pendiente de refinamiento posterior al circuito completo OP/RC
 
-- [ ] Incorporar Zoom (navegación a la ventana de mantenimiento de la referencia)
+- [x] Incorporar Zoom (navegación a la ventana de mantenimiento de la referencia)
   en los campos de los formularios especiales, comenzando por Chequera
   (C_BankAccountDoc). Facilitar la consulta/creación de la referencia desde la
   propia OP/RC, evitando abrir manualmente otra ventana y manteniendo el borrador
@@ -446,3 +446,31 @@ emisión normal sin solicitud, y regresión OP/RC.
 - Con un identificador positivo reutiliza la validación contextual de Zoom; con cero abre la raíz de mantenimiento en modo navegación. El parámetro opcional browse del Zoom de ventanas permite revalidar ese destino sin alterar el antiguo contrato de alta.
 - OP/RC permite abrir las referencias y actualizar los catálogos de medios de pago mediante la misma simulación, conservando los medios ya incorporados. Los IDs de ventanas no se configuran en el frontend.
 - Validaciones funcionales pendientes: chequera vacía y seleccionada, regreso y actualización de catálogo, permisos de perfil, Zoom de ventanas dinámicas y conservación de borrador.
+
+
+## Sugerencia de importe pendiente (Usar saldo)
+
+Se amplía el POST preview con el objeto opcional suggest_payment. Se reconstruye
+la operación con los medios ya aceptados (en edición se excluye el medio que se
+está editando), y se devuelve payment_suggestion en la moneda del medio, sin
+agregarlo y sin confirmación de emisión. Issue rechaza el parámetro. No se cambia
+el preview habitual ni se consume numeración.
+
+Para RC se reutilizan las prioridades y el cálculo de CORE de descuentos/recargos
+según el medio configurado o el plan de tarjeta (getToPayAmount, updateGeneralDiscount
+y setAssumeGeneralDiscountAdded). En los demás casos se utiliza getSaldoMediosPago.
+La conversión usa la tasa de compañía por unidad de moneda del medio, manual
+cuando corresponda, del día o histórica del anticipo (getTasaAnticipo); el redondeo
+usa la precisión de la moneda. Se limita al saldo disponible de NC o anticipo.
+La propuesta no garantiza saldo cero ante redondeos, cambios de configuración o
+diferencias de cambio; el preview normal valida el importe al agregar o guardar.
+Retenciones sufridas y cheques de terceros mantienen su importe de certificado
+o documento, no se sugieren a partir del saldo.
+
+Validaciones funcionales: saldo completo y parcial en moneda compañía; moneda
+extranjera con tasa manual, del día y faltante; anticipo con tasa histórica y
+disponible inferior; NC parcial; RC con medio y plan con descuento, recargo o sin
+esquema y distintas prioridades de descuento; edición de medio ya aplicado
+(incluido uno con descuento), retenciones y diferencia de cambio; solicitud de
+sugerencia sin modificar los medios, sin emitir, sin crear asignaciones ni
+consumir número; rechazo al usar suggest_payment en issue y regresión del contrato.
