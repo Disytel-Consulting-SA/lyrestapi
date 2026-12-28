@@ -17,6 +17,7 @@ import org.openXpertya.model.MAcctSchema;
 import org.openXpertya.model.MAcctSchemaElement;
 import org.openXpertya.model.MInvoice;
 import org.openXpertya.model.MAllocationHdr;
+import org.openXpertya.model.X_C_AllocationHdr;
 import org.openXpertya.model.AllocationGenerator;
 import org.openXpertya.model.MCintoloExchangeDifSettings;
 import org.openXpertya.util.KeyNamePair;
@@ -161,6 +162,30 @@ public class OprcSelectionService {
                 || !role(info).isOrgAccess(info.getOrgID(), false))
             throw new AuthException("Seleccione una compañía y organización concretas y autorizadas");
         return RECEIPT_CLASS.equals(classname);
+    }
+
+    /** Reimpresión independiente de la transacción de emisión. */
+    public byte[] print(UserInfo info, int formId, int allocationId, boolean printRetentions)
+            throws AuthException, SQLException, ModelException {
+        boolean isReceipt = receipt(info, formId);
+        if (allocationId <= 0) throw new ModelException("Identificador de comprobante inválido");
+        MAllocationHdr allocation = new MAllocationHdr(info.getCtx(), allocationId, null);
+        if (allocation.getID() != allocationId || allocation.getAD_Client_ID() != info.getClientID())
+            throw new AuthException("Comprobante no disponible para el perfil");
+        ClientOrgAuth.validate(info, allocation);
+        String type = allocation.getAllocationType();
+        if (isReceipt ? !Arrays.asList(X_C_AllocationHdr.ALLOCATIONTYPE_CustomerReceipt,
+                X_C_AllocationHdr.ALLOCATIONTYPE_AdvancedCustomerReceipt).contains(type)
+                : !Arrays.asList(X_C_AllocationHdr.ALLOCATIONTYPE_PaymentOrder,
+                        X_C_AllocationHdr.ALLOCATIONTYPE_AdvancedPaymentOrder).contains(type))
+            throw new ModelException("El comprobante no corresponde al formulario");
+        if (!Arrays.asList("CO", "CL").contains(allocation.getDocStatus()))
+            throw new ModelException("El comprobante no está completo o cerrado");
+        Properties ctx = orgContext(info, allocation.getAD_Org_ID());
+        try (ScopedCoreContext.Scope ignored = ScopedCoreContext.open(ctx)) {
+            return new org.libertya.api.util.OprcReportGenerator().generate(info, ctx, allocation,
+                    isReceipt, !isReceipt && printRetentions);
+        }
     }
 
     public List<Map<String, Object>> partners(UserInfo info, int formId, String term, int page)

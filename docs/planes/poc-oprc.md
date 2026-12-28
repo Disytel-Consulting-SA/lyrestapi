@@ -369,3 +369,30 @@ diferencias con/sin emisión/inclusión, retenciones y descuentos, tolerancias,
 ajustes automáticos, secuencias y concurrencia, rollback, permisos y efectos
 contables. Verificar especialmente documentos fiscales generados por CORE e
 integraciones externas. El zoom de campos queda para después de la funcionalidad general.
+
+
+## Impresión posterior a la emisión
+
+GET /v1.0/oprc/forms/{formId}/documents/{allocationId}/print devuelve un PDF
+binario, independientemente de la emisión. Utiliza el Value del proceso que
+resuelve Swing (Orden de Pago / CustomerReceipt) y el launcher configurado en
+AD_Process, con los parámetros C_AllocationHdr_ID y PrintRetentions.
+El proceso determina los reportes/subreportes Jasper, preferencias y datos
+del comprobante; la REST API no redefine sus plantillas ni sus importes.
+Se verifica acceso al formulario, la imputación completa/cerrada, su tipo
+(OP/OPA o RC/RCA), compañía, organización, restricciones de registro y proceso.
+El contexto efectivo corresponde a la organización de la imputación.
+Un informe ajeno o ambiguo no se ejecuta. Se requiere configuración Jasper
+compatible con los launchers estándar (o sus subclases); los procesos nativos
+o alternativos no se reinterpretan automáticamente.
+
+El frontend conserva la confirmación de emisión aun si falla la impresión.
+Permite visualizar, abrir e imprimir desde el visor PDF o descargar, incluyendo
+certificados de retención opcionales en OP. Reintentar PDF nunca repite issue.
+No se invoca printCustomDocuments: la impresión de comprobantes fiscales
+adicionales generados durante RC se tratará por separado.
+
+Pruebas funcionales pendientes: OP/RC normales y anticipados, retención en OP,
+organización distinta de la activa, perfil sin acceso a registro/proceso,
+ID de otra compañía/circuito, configuración Jasper ausente, reintento de PDF sin
+nuevas imputaciones y contraste visual con Swing.

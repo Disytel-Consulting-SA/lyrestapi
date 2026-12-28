@@ -1,0 +1,33 @@
+get:
+  summary: Genera el PDF de una OP o RC emitido
+  description: >
+    Utiliza el proceso de impresión Jasper definido en CORE y el contexto de
+    la organización del comprobante. Requiere acceso al formulario, registro
+    y proceso. No vuelve a emitir ni modifica la imputación.
+  operationId: printOprcDocument
+  tags: [oprc]
+  parameters:
+    - in: path
+      name: formId
+      required: true
+      schema: {type: integer}
+    - in: path
+      name: allocationId
+      required: true
+      schema: {type: integer}
+    - in: query
+      name: printRetentions
+      description: Incluir certificados de retención en OP cuando corresponda; RC no los imprime.
+      schema: {type: boolean, default: false}
+  responses:
+    "200":
+      description: PDF del comprobante
+      content:
+        application/pdf:
+          schema:
+            type: string
+            format: binary
+    "403":
+      description: Formulario, comprobante o proceso no autorizado
+    "409":
+      description: Comprobante o configuración de impresión no disponible

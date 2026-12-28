@@ -6,6 +6,9 @@ import org.libertya.api.exception.ModelException;
 import org.libertya.api.security.JWTUtils;
 import org.libertya.api.service.OprcSelectionService;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import javax.servlet.http.HttpServletRequest;
@@ -60,6 +63,22 @@ public class OprcController {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Collections.singletonMap("message", e.getMessage()));
         } catch (OprcSelectionService.IssueOutcomeUnknownException e) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Collections.singletonMap("message", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/v1.0/oprc/forms/{formId}/documents/{allocationId}/print")
+    public ResponseEntity<?> print(@PathVariable int formId, @PathVariable int allocationId,
+            @RequestParam(defaultValue = "false") boolean printRetentions) throws SQLException {
+        try {
+            return ResponseEntity.ok()
+                    .contentType(MediaType.APPLICATION_PDF)
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"comprobante-" + allocationId + ".pdf\"")
+                    .body(service.print(jwt.infoOf(request), formId, allocationId, printRetentions));
+        } catch (AuthException e) {
+            return forbidden(e);
+        } catch (ModelException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Collections.singletonMap("message", e.getMessage()));
         }
     }
 
