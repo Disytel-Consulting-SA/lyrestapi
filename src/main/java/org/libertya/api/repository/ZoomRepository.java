@@ -151,6 +151,80 @@ public class ZoomRepository {
         return destination(windowId, tab.getAdTabId(), recordId, ancestors, canCreate(info, windowId, tab));
     }
 
+    /** Zoom para referencias declaradas por formularios sin AD_Field. */
+    public Map<String, Object> resolveTableZoom(UserInfo info, String tableName, int recordId, boolean sales)
+            throws AuthException, ModelException, NotFoundException {
+        if (info == null || !info.hasRole())
+            throw new AuthException("Se requiere un perfil para utilizar Zoom");
+        if (tableName == null || !tableName.matches("[A-Za-z][A-Za-z0-9_]{0,79}") || recordId < 0)
+            throw new ModelException("Referencia de Zoom inválida");
+        GenericRepository.TableSpec spec = generic.resolveTable(info, tableName);
+        MRole role = MRole.get(info.getCtx(), info.getRoleID(), info.getUserID(), false);
+        if (role == null || !role.isTableAccess(org.openXpertya.model.M_Table.get(info.getCtx(), spec.getTableName()).getAD_Table_ID(), true))
+            throw new AuthException("El perfil no tiene acceso a la tabla referenciada");
+        GenericRecord row = recordId == 0 ? null : readIdentity(info, spec, recordId, spec.getKeyColumn() + ",IsSOTrx");
+        int windowId = configuredZoomWindow(spec.getTableName(), row, sales);
+        if (windowId == 0) {
+            // Algunas tablas de detalle no tienen ventana propia en AD_Table.
+            // No elegir arbitrariamente entre varias ventanas del diccionario.
+            String sql = "SELECT DISTINCT t.AD_Window_ID FROM AD_Tab t JOIN AD_Table d ON d.AD_Table_ID=t.AD_Table_ID "
+                    + "JOIN AD_Window w ON w.AD_Window_ID=t.AD_Window_ID WHERE t.IsActive='Y' AND w.IsActive='Y' "
+                    + "AND UPPER(d.TableName)=UPPER(?)";
+            List<Integer> candidates = new ArrayList<>();
+            try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
+                ps.setString(1, spec.getTableName());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        int id = rs.getInt(1);
+                        if (role.getWindowAccess(id) != null) candidates.add(id);
+                    }
+                }
+            } catch (SQLException e) {
+                throw new ModelException("No se pudo consultar la ventana de mantenimiento");
+            }
+            List<Integer> visible = new ArrayList<>();
+            for (int id : candidates) {
+                WindowSchema candidate = schemas.retrieve(info, id, null);
+                if (candidate != null && candidate.getTabs() != null && candidate.getTabs().stream()
+                        .anyMatch(t -> spec.getTableName().equalsIgnoreCase(t.getTablename()))) visible.add(id);
+            }
+            if (visible.size() != 1)
+                throw new ModelException("No existe una ventana de mantenimiento inequívoca y accesible para la referencia");
+            windowId = visible.get(0);
+        }
+        WindowSchema schema = visibleSchema(info, windowId);
+        WindowSchemaTab tab = null;
+        for (WindowSchemaTab candidate : schema.getTabs()) {
+            if (spec.getTableName().equalsIgnoreCase(candidate.getTablename())) {
+                if (tab != null) throw new ModelException("La ventana contiene varias pestañas para la referencia");
+                tab = candidate;
+            }
+        }
+        if (tab == null) throw new AuthException("La tabla no tiene una pestaña accesible en la ventana de destino");
+        if (recordId > 0) return resolve(info, windowId, tab.getAdTabId(), recordId, null);
+        while (tab.getTablevel() > 0) {
+            WindowSchemaTab parent = visibleTab(schema, tab.getParentAdTabId());
+            if (parent.getTablevel() != tab.getTablevel() - 1)
+                throw new ModelException("Jerarquía de mantenimiento inválida");
+            tab = parent;
+        }
+        return resolveBrowse(info, windowId, tab.getAdTabId());
+    }
+
+    /** Una referencia vacía abre mantenimiento normal, no un alta sin padre. */
+    public Map<String, Object> resolveBrowse(UserInfo info, int windowId, int tabId)
+            throws AuthException, ModelException {
+        if (info == null || !info.hasRole())
+            throw new AuthException("Se requiere un perfil para utilizar Zoom");
+        WindowSchemaTab tab = visibleTab(visibleSchema(info, windowId), tabId);
+        MRole role = MRole.get(info.getCtx(), info.getRoleID(), info.getUserID(), false);
+        if (tab.getTablevel() != 0 || role == null || !role.isTableAccess(tab.getAdTableId(), true))
+            throw new AuthException("No se puede abrir la ventana de mantenimiento solicitada");
+        Map<String, Object> result = destination(windowId, tabId, 0, Collections.emptyMap(), false);
+        result.put("browse", true);
+        return result;
+    }
+
     private boolean canCreate(UserInfo info, int windowId, WindowSchemaTab tab) {
         MRole role = MRole.get(info.getCtx(), info.getRoleID(), info.getUserID(), false);
         return role != null
@@ -202,6 +276,13 @@ public class ZoomRepository {
 
     private int zoomWindow(String tableName, GenericRecord record, boolean sourceIsSOTrx)
             throws ModelException {
+        int window = configuredZoomWindow(tableName, record, sourceIsSOTrx);
+        if (window > 0) return window;
+        throw new ModelException("La tabla referenciada no tiene una ventana de Zoom definida");
+    }
+
+    private int configuredZoomWindow(String tableName, GenericRecord record, boolean sourceIsSOTrx)
+            throws ModelException {
         String sql = "SELECT AD_Window_ID, PO_Window_ID FROM AD_Table WHERE IsActive='Y' AND UPPER(TableName)=UPPER(?)";
         try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
             ps.setString(1, tableName);
@@ -217,7 +298,7 @@ public class ZoomRepository {
         } catch (SQLException e) {
             throw new ModelException("No se pudo consultar la ventana de Zoom");
         }
-        throw new ModelException("La tabla referenciada no tiene una ventana de Zoom definida");
+        return 0;
     }
 
     private boolean isReserved(String key) {

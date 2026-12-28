@@ -1,0 +1,61 @@
+get:
+  summary: Resuelve Zoom de una referencia sin AD_Field
+  description: >
+    Resuelve la ventana configurada en el diccionario y aplica permisos y contexto.
+    Con recordId positivo valida la identidad y sus ancestros; con cero abre
+    mantenimiento normal en la pestaña raíz, sin iniciar un alta ni reservar un registro.
+  tags:
+    - zoom
+  operationId: resolveTableZoom
+  parameters:
+    - in: path
+      name: tableName
+      required: true
+      schema:
+        type: string
+    - in: query
+      name: recordId
+      required: true
+      schema:
+        type: integer
+        minimum: 0
+    - in: query
+      name: isSOTrx
+      schema:
+        type: boolean
+        default: true
+  responses:
+    "200":
+      description: Destino contextual autorizado
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [windowId, tabId, recordId, ancestors]
+            properties:
+              windowId:
+                type: integer
+              tabId:
+                type: integer
+              recordId:
+                type: integer
+              canCreate:
+                type: boolean
+                description: Si el perfil puede crear registros en la pestaña contextual
+              browse:
+                type: boolean
+                description: Apertura de mantenimiento sin bloqueo de identidad
+              ancestors:
+                type: object
+                description: Identidades de las pestañas ancestrales, por AD_Tab_ID
+                additionalProperties:
+                  type: object
+                  additionalProperties:
+                    type: integer
+    "403":
+      description: Ventana, pestaña, campo o registro no autorizado
+    "404":
+      description: Metadata no encontrada
+    "409":
+      description: Identidad o vínculo de Zoom no soportado
+

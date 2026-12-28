@@ -438,3 +438,11 @@ ausente/inactivo, clave incorrecta/vencida, perfil sin permiso, usuario de
 otra compañía/organización, cambios de pendientes entre confirmaciones,
 auditoría, ausencia de consumo de secuencia ante rechazo inicial,
 emisión normal sin solicitud, y regresión OP/RC.
+
+
+### Zoom en referencias de formularios especiales
+
+- GET /v1.0/tables/{tableName}/zoom resuelve el destino mediante AD_Table y AD_Tab, aplicando el perfil contextual. Si no tiene ventana configurada, solo se utiliza un destino alternativo si es inequívoco y accesible.
+- Con un identificador positivo reutiliza la validación contextual de Zoom; con cero abre la raíz de mantenimiento en modo navegación. El parámetro opcional browse del Zoom de ventanas permite revalidar ese destino sin alterar el antiguo contrato de alta.
+- OP/RC permite abrir las referencias y actualizar los catálogos de medios de pago mediante la misma simulación, conservando los medios ya incorporados. Los IDs de ventanas no se configuran en el frontend.
+- Validaciones funcionales pendientes: chequera vacía y seleccionada, regreso y actualización de catálogo, permisos de perfil, Zoom de ventanas dinámicas y conservación de borrador.
