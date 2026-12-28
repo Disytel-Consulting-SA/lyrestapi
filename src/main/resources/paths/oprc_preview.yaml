@@ -42,6 +42,8 @@ post:
                     type: number
                     nullable: true
                     description: Importe original o en moneda compañía según company_currency; null selecciona el saldo completo según CORE.
+            campaign_id: {type: integer, description: Campaña opcional de la operación; requiere dimensión activa y payment_media}
+            project_id: {type: integer, description: Proyecto opcional de la operación; requiere dimensión activa y payment_media}
             payment_media:
               type: array
               maxItems: 100
@@ -92,6 +94,24 @@ post:
                 type: object
                 description: Presente únicamente cuando se informa payment_media
                 properties:
+                  dimensions:
+                    type: object
+                    description: Sólo se incluyen las dimensiones activas del esquema contable principal. Opciones autorizadas de la organización seleccionada y compartidas.
+                    properties:
+                      campaigns:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: {type: integer}
+                            name: {type: string}
+                      projects:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: {type: integer}
+                            name: {type: string}
                   available_types:
                     type: array
                     description: Tipos implementados y habilitados según el modelo, contexto y perfil.

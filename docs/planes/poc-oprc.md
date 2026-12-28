@@ -181,3 +181,22 @@ pendiente de incorporar sugerencia de saldo ajustado a cada medio por CORE.
 Sin emisión ni persistencia. Validar RC con medio y plan vigentes, banco fijo y
 variable, cuotas, agregar/editar/eliminar, descuento/recargo y ausencia de tarjeta en OP.
 La emisión futura debe verificar cómo se representa el identificador parcial de tarjeta.
+
+
+## Campaña y proyecto (OP/RC)
+
+En la etapa de medios se ofrecen las dimensiones activas MC/PJ del esquema contable
+principal de la compañía, como en Swing/ZK. Son opcionales y comunes a la operación;
+los selectores se bloquean mientras existan medios y se habilitan al quitar el último.
+Se reutiliza OptionField, con opciones de la compañía/organización seleccionada y
+compartidas según permisos de tabla, organización y registro. Se admiten los campos
+opcionales campaign_id y project_id en preview junto con payment_media; el servidor
+revalida las opciones y configura las dimensiones del modelo y de los medios nuevos
+(efectivo, transferencia, crédito, cheque y tarjeta, como en Swing). No cambia las
+dimensiones de los anticipos o cheques de terceros preexistentes. La emisión futura
+reutilizará estos valores al reconstruir el modelo; todavía no persiste imputaciones.
+Los listados se devuelven junto con las opciones de medios; búsqueda paginada queda
+como refinamiento si el volumen de proyectos o campañas lo requiere.
+Validación integral pendiente: esquema con ambas, una o ninguna dimensión; permisos,
+cambio de organización, valores omitidos, IDs ajenos/inactivos, bloqueo tras agregar
+un medio y desbloqueo tras quitar el último, y posterior imputación al emitir.
