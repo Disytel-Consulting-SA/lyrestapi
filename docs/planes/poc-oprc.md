@@ -286,3 +286,9 @@ OP adelantada; RC configuración de retención habilitada/ausente, certificado
 repetido, esquema ajeno/inactivo, alta/edición/baja, combinación con otros medios,
 medio con descuento de EC/medio de pago/plan de tarjeta, recargos, vencimiento,
 moneda extranjera, regresión de medios ya existentes y ausencia de escrituras.
+
+Salvaguarda transitoria: si cambia la prioridad de un descuento general después
+de más de cinco certificados ingresados, el preview solicita registrar primero los
+medios con descuento. CORE recorre recursivamente updateDiscounts/removeRetencion
+al cambiar esa prioridad; se evita una carga desproporcionada sin tocar CORE. No
+limita el número de certificados cuando no se cambia dicha prioridad.

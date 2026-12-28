@@ -849,8 +849,13 @@ public class OprcSelectionService {
         private GeneratorRetenciones previewGenerator;
         private boolean assumeDiscount;
 
-        void assumeDiscount(boolean value) {
+        void assumeDiscount(boolean value) throws ModelException {
             if (isNormalPayment() && assumeDiscount != value) {
+                // ReciboDeCliente.updateDiscounts elimina retenciones llamando a
+                // removeRetencion, que vuelve a ejecutar updateDiscounts. Acotar
+                // este caso recursivo hasta que CORE pueda corregirlo.
+                if (m_retenciones.size() > 5)
+                    throw new ModelException("Agregue los medios con descuentos antes de cargar más de cinco certificados de retención");
                 setAssumeGeneralDiscountAdded(value);
                 assumeDiscount = value;
             }
@@ -926,7 +931,7 @@ public class OprcSelectionService {
         }
     }
 
-    private void selectReceiptDiscount(VOrdenCobroModel model, MDiscountSchema schema) {
+    private void selectReceiptDiscount(VOrdenCobroModel model, MDiscountSchema schema) throws ModelException {
         boolean applicable = schema != null && model.isPaymentMediumDiscountApplicable(schema.getDiscountContextType());
         model.updateGeneralDiscount(applicable ? schema : null);
         ((ReceiptPreviewModel) model).assumeDiscount(applicable);
