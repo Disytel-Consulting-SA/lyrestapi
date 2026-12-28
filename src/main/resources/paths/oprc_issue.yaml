@@ -2,7 +2,7 @@ post:
   summary: Emite una OP o RC previamente simulado y confirmado
   description: >
     Reconstruye y revalida el preview confirmado bajo el perfil contextual.
-    Emisión inicial normal en moneda de compañía con efectivo, transferencia y retenciones.
+    Emisión normal o adelantada con los medios habilitados por CORE y las decisiones explícitas de diferencia de cambio.
     La numeración definitiva, documentos, transacción e imputaciones son administrados por CORE.
     No reintentar automáticamente ante un resultado incierto; comprobar el número confirmado en Libertya.
     El número esperado y el fingerprint impiden emitir con una simulación desactualizada.
@@ -26,6 +26,8 @@ post:
                 expected_document_no: {type: string, maxLength: 120}
                 expected_fingerprint: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
                 confirm_partial: {type: boolean, default: false}
+                confirm_bank_warning: {type: boolean, default: false}
+                confirm_balance_difference: {type: boolean, default: false}
   responses:
     "201":
       description: Comprobante emitido y confirmado por CORE

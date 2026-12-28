@@ -17,6 +17,9 @@ import org.openXpertya.model.MAcctSchema;
 import org.openXpertya.model.MAcctSchemaElement;
 import org.openXpertya.model.MInvoice;
 import org.openXpertya.model.MAllocationHdr;
+import org.openXpertya.model.AllocationGenerator;
+import org.openXpertya.model.MCintoloExchangeDifSettings;
+import org.openXpertya.util.KeyNamePair;
 import org.openXpertya.model.MPreference;
 import org.openXpertya.model.MPOSPaymentMedium;
 import org.openXpertya.model.MEntidadFinanciera;
@@ -97,6 +100,14 @@ public class OprcSelectionService {
         public BigDecimal rate;
     }
 
+    /** Decisión explícita del operador; amount identifica el cálculo que confirmó. */
+    public static class ExchangeResolution {
+        public BigDecimal amount;
+        public Boolean emit;
+        public Boolean include;
+        public Integer document_type_id;
+    }
+
     public static class PreviewRequest {
         public Integer partner_id;
         public String date;
@@ -111,6 +122,7 @@ public class OprcSelectionService {
         public Integer campaign_id;
         public Integer project_id;
         public DocumentExchangeRate document_exchange_rate;
+        public ExchangeResolution exchange_resolution;
         public Integer payment_currency_id;
         public List<Selection> selections;
         // null conserva la respuesta de la primera etapa; [] inicia la simulación de medios.
@@ -121,6 +133,8 @@ public class OprcSelectionService {
         public String expected_document_no;
         public String expected_fingerprint;
         public Boolean confirm_partial;
+        public Boolean confirm_bank_warning;
+        public Boolean confirm_balance_difference;
     }
 
     /** Un resultado no confirmado no se debe presentar como un rechazo reintentable. */
@@ -863,6 +877,17 @@ public class OprcSelectionService {
         }
     }
 
+    /** Permite recalcular las retenciones del generador original inicializado por doPreProcesar. */
+    private static class PaymentFormModel extends VOrdenPagoModel {
+        void recalculateWithholdings() {
+            if (!isNormalPayment()) return;
+            m_retenciones.clear();
+            recalculateNetAmountNCFromCredits();
+            calculateRetencions();
+            m_retenciones = getGeneratorRetenciones().getRetenciones();
+        }
+    }
+
     /** Adaptador sólo para preview: inicializa las mismas estructuras en memoria que Swing. */
     private static class ReceiptPreviewModel extends VOrdenCobroModel {
         private GeneratorRetenciones previewGenerator;
@@ -1094,12 +1119,16 @@ public class OprcSelectionService {
 
     private void previewPayments(UserInfo info, int orgId, Timestamp date, VOrdenPagoModel model,
             List<PaymentMedium> media, Integer campaignId, Integer projectId, Integer requestedCurrency, Map<String, Object> result,
-            boolean issuing)
+            boolean issuing, ExchangeResolution exchangeResolution)
             throws AuthException, SQLException, ModelException {
         boolean receipt = model instanceof VOrdenCobroModel;
         SelectedInvoices selectedInvoices = new SelectedInvoices(model);
         if (!issuing && receipt && model.getSumaTotalPagarFacturas().signum() > 0)
             ((ReceiptPreviewModel) model).prepare(selectedInvoices, date);
+        // En RC Swing resuelve la diferencia antes de ingresar medios. En OP, con
+        // anticipos, el cálculo definitivo se hace después de agregar los medios.
+        if (receipt && model.isNormalPayment())
+            configureExchange(info, model, exchangeResolution, result);
         GeneratorRetenciones automatic = !issuing && !receipt && model.isNormalPayment() && model.getSumaTotalPagarFacturas().signum() > 0
                 ? selectedInvoices.createGenerator(model, date) : null;
         if (media.size() > 100) throw new ModelException("Demasiados medios de pago");
@@ -1125,6 +1154,8 @@ public class OprcSelectionService {
         Map<Integer, Integer> nextCheckNumbers = new HashMap<>();
         Set<String> usedCheckNumbers = new HashSet<>();
         Set<Integer> usedPayments = new HashSet<>();
+        Set<Integer> usedCredits = new HashSet<>();
+        Set<Integer> usedCashAdvances = new HashSet<>();
         Set<String> usedWithholdings = new HashSet<>();
         Map<Integer, RetencionProcessor> manualWithholdings = new HashMap<>();
         int inputIndex = -1;
@@ -1180,6 +1211,7 @@ public class OprcSelectionService {
                     break;
                 }
                 case CREDIT: {
+                    if (!usedCredits.add(item.source_id)) throw new ModelException("Nota de crédito repetida; edite el medio existente");
                     Map<String, Object> source = option(catalog.credits, item.source_id, "Nota de crédito no disponible");
                     if (item.amount.compareTo((BigDecimal) source.get("available")) > 0)
                         throw new ModelException("Importe superior al saldo de la nota de crédito");
@@ -1228,6 +1260,7 @@ public class OprcSelectionService {
                     Map<String, Object> source = option(isCash ? catalog.cashAdvances : catalog.advances, item.source_id, "Anticipo no disponible");
                     if (item.amount.compareTo((BigDecimal) source.get("available")) > 0)
                         throw new ModelException("Importe superior al saldo del anticipo");
+                    if (isCash && !usedCashAdvances.add(item.source_id)) throw new ModelException("Anticipo de caja repetido; edite el medio existente");
                     if (!isCash && !usedPayments.add(item.source_id)) throw new ModelException("Pago o cheque repetido");
                     try {
                         payment = model.addPagoAdelantado(item.source_id, item.amount, isCash, currencyId);
@@ -1266,6 +1299,10 @@ public class OprcSelectionService {
             automatic.evaluarRetencionPorLineaFC(model.getNetAmountNC());
             model.m_retenciones = automatic.getRetenciones();
         }
+        if (issuing && !receipt && model.isNormalPayment() && !usedCredits.isEmpty())
+            ((PaymentFormModel) model).recalculateWithholdings();
+        if (!receipt && model.isNormalPayment())
+            configureExchange(info, model, exchangeResolution, result);
         List<Map<String, Object>> automaticWithholdings = new ArrayList<>();
         if (!receipt) for (RetencionProcessor processor : model.m_retenciones) {
             Map<String, Object> detail = new LinkedHashMap<>();
@@ -1342,6 +1379,113 @@ public class OprcSelectionService {
         return rate;
     }
 
+    /**
+     * Equivalente a la decisión Emitir/Incluir de Swing. No genera documentos
+     * durante la simulación: sólo configura el modelo y su POCRGenerator.
+     */
+    private void configureExchange(UserInfo info, VOrdenPagoModel model, ExchangeResolution resolution,
+            Map<String, Object> result) throws AuthException, ModelException {
+        boolean receipt = model.isSOTrx();
+        if (receipt) model.calculateExchangeDifferenceValues();
+        else model.calculateExchangeDifferenceValuesPurchases();
+        BigDecimal difference = model.getExchangeDifference();
+        if (difference == null) difference = BigDecimal.ZERO;
+        result.put("exchange_difference", difference);
+        boolean required = difference.signum() != 0 && (!receipt || model.isAdjustmentClause());
+        Map<String, Object> options = new LinkedHashMap<>();
+        options.put("required", required);
+        options.put("amount", difference);
+        options.put("percent", model.getExchangeDifferencePercent());
+        options.put("amount_limit", model.getExchangeDifferenceLimit());
+        options.put("percent_limit", model.getExchangeDifferencePercentLimit());
+        options.put("suggested_emit", required && (receipt ? model.shouldEmit() : model.shouldEmitPurchases()));
+        List<Map<String, Object>> types = new ArrayList<>();
+        if (required && receipt) {
+            for (KeyNamePair pair : AllocationGenerator.getExchangeDifDocTypes(model.getCtx(), difference.signum() < 0,
+                    model.getBPartner())) {
+                MDocType type = MDocType.get(model.getCtx(), pair.getKey());
+                if (type == null || type.getID() != pair.getKey()) continue;
+                try {
+                    ClientOrgAuth.validate(info, type);
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", pair.getKey());
+                    item.put("name", pair.getName());
+                    types.add(item);
+                } catch (AuthException ignored) {
+                    // No ofrecer tipos de documento no autorizados.
+                }
+            }
+        }
+        options.put("document_types", types);
+        boolean confirmed = !required || (resolution != null && resolution.amount != null
+                && resolution.amount.compareTo(difference) == 0 && resolution.emit != null && resolution.include != null);
+        boolean emit = false, include = false;
+        int typeId = 0;
+        if (required && confirmed) {
+            emit = Boolean.TRUE.equals(resolution.emit);
+            include = Boolean.TRUE.equals(resolution.include);
+            if (include && !emit) throw new ModelException("Para incluir la diferencia de cambio es necesario emitirla");
+            typeId = resolution.document_type_id == null ? 0 : resolution.document_type_id;
+            if (typeId != 0 && (!receipt || !emit))
+                throw new ModelException("El tipo de documento de diferencia de cambio sólo se admite al emitir en RC");
+            if (typeId != 0) requireOption(types, typeId, "Tipo de documento de diferencia de cambio no disponible");
+        }
+        model.setCintoloEmit(emit);
+        model.setCintoloInclude(include);
+        model.setCintoloExchangeDifDocTypeID(typeId);
+        options.put("confirmed", confirmed);
+        options.put("emit", emit);
+        options.put("include", include);
+        options.put("document_type_id", typeId);
+        result.put("exchange_options", options);
+    }
+
+    /**
+     * Reproduce sólo el umbral de admisibilidad previo a reservar numeración;
+     * la creación del ajuste y la validación definitiva quedan en doPostProcesar.
+     */
+    private BigDecimal permittedBalance(UserInfo info, int orgId, VOrdenPagoModel model, BigDecimal balance)
+            throws AuthException {
+        BigDecimal limit = BigDecimal.ZERO;
+        try {
+            String value = MPreference.GetCustomPreferenceValue("AllowExchangeDifference");
+            if (value != null) limit = new BigDecimal(value).max(BigDecimal.ZERO);
+        } catch (NumberFormatException ignored) {
+            // Configuración inválida: no conceder tolerancia.
+        }
+        if (model.isSOTrx() && model.isNormalPayment()) {
+            // CORE utiliza el primer esquema activo; no autorizar un ajuste de otra compañía/organización.
+            int id = DB.getSQLValue((String) null,
+                    "SELECT C_Cintolo_Exchange_Dif_Settings_ID FROM C_Cintolo_Exchange_Dif_Settings WHERE IsActive='Y'");
+            if (id > 0) {
+                MCintoloExchangeDifSettings settings = new MCintoloExchangeDifSettings(model.getCtx(), id, null);
+                if (settings.getUmbral_Ajuste_Aut() == null || balance.compareTo(settings.getUmbral_Ajuste_Aut()) > 0)
+                    return limit;
+                // CORE ajustará automáticamente incluso cuando la tolerancia general alcance.
+                if (!canWriteTable(info, orgId, "C_Payment")) return BigDecimal.valueOf(-1);
+                if ((settings.getAD_Client_ID() == 0 || settings.getAD_Client_ID() == info.getClientID())
+                        && (settings.getAD_Org_ID() == 0 || settings.getAD_Org_ID() == orgId)
+                        && settings.getUmbral_Ajuste_Aut() != null && settings.getC_BankAccount_Ajuste_ID() > 0) {
+                    org.openXpertya.model.MBankAccount account = new org.openXpertya.model.MBankAccount(
+                            model.getCtx(), settings.getC_BankAccount_Ajuste_ID(), null);
+                    if (account.getID() == settings.getC_BankAccount_Ajuste_ID() && account.isActive()
+                            && account.getAD_Client_ID() == info.getClientID()
+                            && (account.getAD_Org_ID() == 0 || account.getAD_Org_ID() == orgId)
+                            && account.getC_Currency_ID() == model.C_Currency_ID) {
+                        try {
+                            ClientOrgAuth.validate(info, account);
+                            return limit.max(settings.getUmbral_Ajuste_Aut());
+                        } catch (AuthException ignored) {
+                            // No ofrecer ajustes automáticos en cuentas fuera del perfil.
+                        }
+                    }
+                }
+                return BigDecimal.valueOf(-1);
+            }
+        }
+        return limit;
+    }
+
     private static final ObjectMapper ISSUE_JSON = new ObjectMapper();
 
     private String fingerprint(UserInfo info, int formId, int orgId, PreviewRequest request,
@@ -1361,6 +1505,9 @@ public class OprcSelectionService {
         snapshot.put("campaign", request.campaign_id);
         snapshot.put("project", request.project_id);
         snapshot.put("media", request.payment_media);
+        snapshot.put("advance", request.advance);
+        snapshot.put("advance_amount", request.advance_amount);
+        snapshot.put("exchange_resolution", request.exchange_resolution);
         List<Map<String, Object>> selected = new ArrayList<>();
         for (Map<String, Object> row : rows) {
             if (positiveDecimal(row.get("company_amount"))) selected.add(row);
@@ -1370,7 +1517,7 @@ public class OprcSelectionService {
         snapshot.put("selected", selected);
         for (String field : Arrays.asList("currency_id", "total", "payment_total", "payment_balance",
                 "withholding_total", "automatic_withholdings", "payment_discounts", "overdue_charge",
-                "payment_details", "exchange_difference")) {
+                "payment_details", "exchange_difference", "exchange_options")) {
             snapshot.put(field, result.get(field));
         }
         try {
@@ -1398,46 +1545,52 @@ public class OprcSelectionService {
 
     private String issueRestriction(UserInfo info, int orgId, VOrdenPagoModel model, PreviewRequest body,
             Map<String, Object> result, List<Map<String, Object>> rows) throws AuthException {
-        if (!DB.isPostgreSQL()) return "La emisión inicial requiere PostgreSQL";
-        if (!model.isNormalPayment()) return "La emisión de anticipos todavía no está habilitada";
+        if (!DB.isPostgreSQL()) return "La emisión requiere PostgreSQL";
         if (body.document_type_id == null || body.document_type_id <= 0)
             return "Seleccione el tipo de documento";
         MDocType type = MDocType.get(model.getCtx(), body.document_type_id);
-        if (type == null || !type.isDocNoControlled() || type.isReuseDocumentNo()
-                || type.getDocNoSequence_ID() <= 0)
-            return "La emisión inicial requiere una secuencia automática sin reutilización de números";
+        if (type == null || !type.isDocNoControlled() || type.getDocNoSequence_ID() <= 0)
+            return "La emisión requiere una secuencia automática de documentos";
         if (model.getBPartner().ispaymentblocked())
             return "La entidad comercial tiene el pago bloqueado";
-        if (body.payment_media == null || body.payment_media.isEmpty() || !positiveDecimal(result.get("total")))
+        if (body.payment_media == null || !positiveDecimal(result.get("total"))
+                || (body.payment_media.isEmpty() && model.getSumaRetenciones().signum() <= 0))
             return "Agregue medios de pago e importe a imputar";
-        if (!(result.get("payment_balance") instanceof BigDecimal) || nonzeroDecimal(result.get("payment_balance")))
-            return "El saldo debe ser cero para emitir";
-        if (nonzeroDecimal(result.get("exchange_difference")) || body.document_exchange_rate != null)
-            return "La emisión con diferencia de cambio todavía no está habilitada";
-        boolean selected = false;
-        for (Map<String, Object> row : rows) {
-            if (!positiveDecimal(row.get("company_amount"))) continue;
-            selected = true;
-            if (!Integer.valueOf(model.C_Currency_ID).equals(row.get("currency_id")))
-                return "La emisión multimoneda todavía no está habilitada";
-        }
-        if (!selected) return "Seleccione comprobantes a imputar";
-        boolean cash = false, transfer = false;
+        if (!(result.get("payment_balance") instanceof BigDecimal))
+            return "No se pudo determinar el saldo";
+        BigDecimal balance = (BigDecimal) result.get("payment_balance");
+        if (balance.signum() != 0 && balance.abs().compareTo(permittedBalance(info, orgId, model, balance.abs())) > 0)
+            return "El saldo supera la tolerancia configurada para emitir";
+        Map<?, ?> exchange = (Map<?, ?>) result.get("exchange_options");
+        if (exchange != null && Boolean.TRUE.equals(exchange.get("required"))
+                && !Boolean.TRUE.equals(exchange.get("confirmed")))
+            return "Confirme el tratamiento de la diferencia de cambio";
+        boolean selected = rows.stream().anyMatch(row -> positiveDecimal(row.get("company_amount")));
+        if (model.isNormalPayment() && !selected) return "Seleccione comprobantes a imputar";
+        if (!model.isNormalPayment() && body.selections != null && !body.selections.isEmpty())
+            return "Un pago adelantado no puede seleccionar comprobantes";
+        boolean cash = false, bank = false;
         for (PaymentMedium item : body.payment_media) {
-            if (item.currency_id != null && item.currency_id != model.C_Currency_ID)
-                return "La emisión multimoneda todavía no está habilitada";
-            if ("cash".equals(item.type)) cash = true;
-            else if ("transfer".equals(item.type)) transfer = true;
-            else if (!model.isSOTrx() || !"withholding".equals(item.type))
-                return "Este medio de pago todavía está habilitado sólo para simulación";
+            if (model.isSOTrx() && exchange != null && nonzeroDecimal(exchange.get("amount"))
+                    && !Boolean.TRUE.equals(exchange.get("include"))
+                    && item.currency_id != null && item.currency_id != model.C_Currency_ID)
+                return "En RC sin incluir la diferencia de cambio, utilice medios en moneda de compañía";
+            switch (item.type) {
+                case "cash": cash = true; break;
+                case "transfer": case "check": case "third_party_check": case "card": bank = true; break;
+                case "advance":
+                    if ("cash".equals(item.source_kind)) cash = true;
+                    else bank = true;
+                    break;
+                case "credit": case "withholding": break;
+                default: return "Medio de pago no implementado";
+            }
         }
-        if (!cash && !transfer && model.getSumaRetenciones().signum() <= 0)
-            return "No hay medios de pago o retenciones a imputar";
         if (!canWriteTable(info, orgId, "C_AllocationHdr") || !canWriteTable(info, orgId, "C_AllocationLine")
                 || (cash && !canWriteTable(info, orgId, "C_CashLine"))
-                || (transfer && !canWriteTable(info, orgId, "C_Payment")))
+                || (bank && !canWriteTable(info, orgId, "C_Payment")))
             return "El perfil no tiene permisos de escritura para emitir esta operación";
-        if (!model.isSOTrx() && model.isAuthorizations() && model.buscarPagos(body.partner_id)
+        if (model.isNormalPayment() && !model.isSOTrx() && model.isAuthorizations() && model.buscarPagos(body.partner_id)
                 && model.getPaymentAmount() > model.getAmountAdvancedPayment())
             return "La operación requiere una autorización adicional por anticipos o créditos pendientes; utilice el cliente Libertya";
         BigDecimal limit = role(info).getpaymentmediumlimit();
@@ -1464,6 +1617,8 @@ public class OprcSelectionService {
         if (reason == null) {
             readiness.put("document_no", number);
             readiness.put("partial_payment", model.getPartialPayment());
+            readiness.put("bank_warning", model.nonBlockingValidations() == VOrdenPagoModel.PROCERROR_PARTNER_WITHOUT_BANKLIST);
+            readiness.put("balance_difference", nonzeroDecimal(result.get("payment_balance")));
             readiness.put("fingerprint", fingerprint(info, formId, orgId, body, number, result, rows));
         }
         return readiness;
@@ -1477,6 +1632,10 @@ public class OprcSelectionService {
             throw new ModelException("La numeración o los importes cambiaron desde la confirmación. Vuelva a simular antes de emitir");
         if (Boolean.TRUE.equals(readiness.get("partial_payment")) && !Boolean.TRUE.equals(request.confirm_partial))
             throw new ModelException("Confirme el pago parcial de los comprobantes");
+        if (Boolean.TRUE.equals(readiness.get("bank_warning")) && !Boolean.TRUE.equals(request.confirm_bank_warning))
+            throw new ModelException("Confirme que el proveedor no tiene sucursal de pago electrónico");
+        if (Boolean.TRUE.equals(readiness.get("balance_difference")) && !Boolean.TRUE.equals(request.confirm_balance_difference))
+            throw new ModelException("Confirme el saldo dentro de la tolerancia configurada");
     }
 
     private ModelException coreError(VOrdenPagoModel model, int status) {
@@ -1575,7 +1734,7 @@ public class OprcSelectionService {
                     || (receipt ? !partner.isCustomer() : !partner.isVendor()))
                 throw new ModelException("Entidad comercial no disponible");
             ClientOrgAuth.validate(info, partner);
-            VOrdenPagoModel model = receipt ? new ReceiptPreviewModel() : new VOrdenPagoModel();
+            VOrdenPagoModel model = receipt ? new ReceiptPreviewModel() : new PaymentFormModel();
             try {
                 model.setActualizarFacturasAuto(false);
                 model.setFechaOP(date);
@@ -1687,7 +1846,7 @@ public class OprcSelectionService {
                 result.put("currency_id", model.C_Currency_ID);
                 result.put("currency", org.openXpertya.model.MCurrency.get(info.getCtx(), model.C_Currency_ID).getISO_Code());
                 if (body.payment_media != null) previewPayments(info, orgId, date, model, body.payment_media,
-                        body.campaign_id, body.project_id, body.payment_currency_id, result, issuing != null);
+                        body.campaign_id, body.project_id, body.payment_currency_id, result, issuing != null, body.exchange_resolution);
                 else if ((body.campaign_id != null && body.campaign_id != 0)
                         || (body.project_id != null && body.project_id != 0))
                     throw new ModelException("Las dimensiones corresponden a la etapa de medios de pago");
@@ -1700,13 +1859,9 @@ public class OprcSelectionService {
                 }
                 Map<String, Object> rate = documentExchangeRate(model);
                 if (rate != null) result.put("document_exchange_rate", rate);
-                // Sólo cálculo informativo. No ejecutar processExchangeDifference,
-                // doPreProcesar ni generar NC/ND/asientos durante un preview.
-                if (!advance && exchangeRelevant) {
-                    BigDecimal difference = receipt ? model.calculateExchangeDifference()
-                            : model.calculateExchangeDifferencePurchases();
-                    result.put("exchange_difference", difference);
-                }
+                // En selección, sólo información; en medios configureExchange ya preparó el generador.
+                if (!advance && body.payment_media == null && (exchangeRelevant || (receipt && model.isAdjustmentClause())))
+                    configureExchange(info, model, null, result);
                 result.put("total", model.getSumaTotalPagarFacturas());
                 result.put("rows", rows);
                 if (body.payment_media != null) {
@@ -1716,7 +1871,9 @@ public class OprcSelectionService {
                     if (issuing != null) {
                         verifyConfirmation(issuing, readiness);
                         int validation = model.nonBlockingValidations();
-                        if (validation != VOrdenPagoModel.PROCERROR_OK) throw coreError(model, validation);
+                        if (validation != VOrdenPagoModel.PROCERROR_OK
+                                && !(validation == VOrdenPagoModel.PROCERROR_PARTNER_WITHOUT_BANKLIST
+                                && Boolean.TRUE.equals(issuing.confirm_bank_warning))) throw coreError(model, validation);
                         // CORE genera documentos, imputaciones y retenciones y confirma o revierte.
                         // No se invoca mostrarInforme (es una vista Swing).
                         int status;

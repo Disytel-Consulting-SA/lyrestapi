@@ -52,6 +52,15 @@ post:
                 currency_id: {type: integer}
                 rate: {type: number, minimum: 0, exclusiveMinimum: true}
             payment_currency_id: {type: integer, description: Moneda del editor de medios; por defecto la moneda de compañía. No altera los medios ya cargados.}
+            exchange_resolution:
+              type: object
+              description: Decisión explícita sobre la diferencia de cambio calculada en el preview; se invalida si cambia el importe.
+              required: [amount, emit, include]
+              properties:
+                amount: {type: number}
+                emit: {type: boolean}
+                include: {type: boolean}
+                document_type_id: {type: integer, default: 0}
             payment_media:
               type: array
               maxItems: 100
@@ -108,15 +117,37 @@ post:
                   rate: {type: string, nullable: true, description: Decimal exacto sin pérdida de precisión}
                   manual: {type: boolean}
               exchange_difference: {type: number, description: Diferencia de cambio informativa calculada por CORE en moneda de compañía; no se emiten documentos ni asientos}
+              exchange_options:
+                type: object
+                properties:
+                  required: {type: boolean}
+                  confirmed: {type: boolean}
+                  amount: {type: number}
+                  percent: {type: number}
+                  amount_limit: {type: number}
+                  percent_limit: {type: number}
+                  suggested_emit: {type: boolean}
+                  emit: {type: boolean}
+                  include: {type: boolean}
+                  document_type_id: {type: integer}
+                  document_types:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        name: {type: string}
               issuance:
                 type: object
-                description: Presente en la etapa de medios de pago. Habilitación y confirmación de la emisión inicial sin reservar numeración.
+                description: Presente en la etapa de medios de pago. Habilitación y confirmación de la emisión sin reservar numeración.
                 properties:
                   eligible: {type: boolean}
                   reason: {type: string, nullable: true}
                   document_no: {type: string, description: Número provisorio a confirmar; no reservado}
                   fingerprint: {type: string, description: Identificador de la simulación a confirmar}
                   partial_payment: {type: boolean, description: Requiere confirmar pago parcial según configuración de la entidad}
+                  bank_warning: {type: boolean, description: Requiere aceptar advertencia de cuenta de pago electrónico}
+                  balance_difference: {type: boolean, description: Requiere confirmar diferencia dentro de la tolerancia configurada}
               payment_total: {type: number, description: Suma de medios calculada por CORE}
               payment_balance: {type: number, description: Saldo provisorio según CORE incluyendo las retenciones y descuentos aplicables}
               payment_discounts: {type: number, description: Descuentos de RC; valor negativo indica recargo}

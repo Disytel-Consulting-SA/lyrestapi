@@ -342,3 +342,30 @@ parcial, efectivo/transferencia/combinación, retenciones/descuentos, número oc
 perfil sin escritura o con límite, socio bloqueado, autorización por créditos,
 comprobante pagado durante la simulación, rollback y recuperación de respuesta,
 doble clic y dos instancias, regresión de preview y endpoints históricos.
+
+
+## Ampliación de emisión
+
+Se elimina la restricción inicial a operaciones normales en moneda de compañía y
+a efectivo/transferencia. Se habilita la emisión normal y adelantada utilizando
+los medios implementados en preview (incluidos cheques, tarjeta, aplicación de
+crédito y anticipos según el circuito). Se mantienen las validaciones de CORE,
+del catálogo y del perfil. La autorización adicional OP continúa requiriendo el
+cliente Libertya; no se aprueba implícitamente. La numeración requiere secuencia
+automática. La aplicación de anticipos en efectivo conserva las restricciones de
+moneda del adaptador existente.
+
+La decisión de diferencia de cambio se devuelve en exchange_options y viaja
+como exchange_resolution (importe, emitir, incluir, tipo de documento RC). Si
+cambia el importe se exige reconfirmar. Se conserva el cálculo y generación
+de CORE. La advertencia de cheques electrónicos y la diferencia de saldo
+admitida requieren confirmación en issue. El ajuste automático RC sólo se admite
+si el perfil puede escribir pagos y acceder a la cuenta configurada. No se alteran
+los endpoints anteriores ni CORE.
+
+Validación funcional pendiente en base de pruebas: todas las combinaciones
+de medios, OP/RC adelantados y su aplicación posterior, monedas y tipos de cambio,
+diferencias con/sin emisión/inclusión, retenciones y descuentos, tolerancias,
+ajustes automáticos, secuencias y concurrencia, rollback, permisos y efectos
+contables. Verificar especialmente documentos fiscales generados por CORE e
+integraciones externas. El zoom de campos queda para después de la funcionalidad general.
