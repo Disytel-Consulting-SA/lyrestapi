@@ -4,172 +4,190 @@ components:
       type: object
       description: Presente únicamente cuando se informa payment_media
       properties:
-        currency_id: {type: integer, description: Moneda a la que pertenecen estas opciones}
+        currency_id:
+          type: integer
+          description: Moneda a la que pertenecen estas opciones
         dimensions:
-          type: object
-          description: Sólo se incluyen las dimensiones activas del esquema contable principal. Opciones autorizadas de la organización seleccionada y compartidas.
-          properties:
-            campaigns:
-              type: array
-              items:
-                type: object
-                properties:
-                  id: {type: integer}
-                  name: {type: string}
-            projects:
-              type: array
-              items:
-                type: object
-                properties:
-                  id: {type: integer}
-                  name: {type: string}
+          $ref: '#/components/schemas/OprcAccountingDimensions'
         available_types:
           type: array
           description: Tipos implementados y habilitados según el modelo, contexto y perfil.
-          items: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check, card, withholding]}
+          items:
+            type: string
+            enum:
+              - cash
+              - transfer
+              - credit
+              - advance
+              - check
+              - third_party_check
+              - card
+              - withholding
         cash_accounts:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
+            $ref: './oprcoptions.yaml#/components/schemas/OprcIdNameOption'
         bank_accounts:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
+            $ref: './oprcoptions.yaml#/components/schemas/OprcIdNameOption'
         cash_media:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
+            $ref: './oprcoptions.yaml#/components/schemas/OprcIdNameOption'
         transfer_media:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
+            $ref: './oprcoptions.yaml#/components/schemas/OprcIdNameOption'
         credit_media:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
+            $ref: './oprcoptions.yaml#/components/schemas/OprcIdNameOption'
         advance_media:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
+            $ref: './oprcoptions.yaml#/components/schemas/OprcIdNameOption'
         credit_sources:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
-              available: {type: number, description: Saldo disponible en la moneda de estas opciones}
+            $ref: '#/components/schemas/OprcAvailableSource'
         advance_payment_sources:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
-              available: {type: number, description: Saldo disponible en la moneda de estas opciones}
+            $ref: '#/components/schemas/OprcAvailableSource'
         advance_cash_sources:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
-              available: {type: number, description: Saldo disponible en la moneda de estas opciones}
+            $ref: '#/components/schemas/OprcAvailableSource'
         check_accounts:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
-              next_number: {type: integer, description: Próximo número provisorio para OP}
-              manual_number: {type: boolean}
-              start_number: {type: integer}
-              end_number: {type: integer}
+            $ref: '#/components/schemas/OprcCheckAccount'
         check_banks:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
+            $ref: './oprcoptions.yaml#/components/schemas/OprcIdNameOption'
         check_media:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
-              normalized_bank: {type: boolean}
-              mandatory_bank: {type: boolean}
-              bank_id: {type: integer}
-              bank_name: {type: string, nullable: true}
-              check_deadline: {type: string, nullable: true}
+            $ref: '#/components/schemas/OprcCheckMedium'
         withholding_media:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
+            $ref: './oprcoptions.yaml#/components/schemas/OprcIdNameOption'
         withholding_schemas:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
+            $ref: './oprcoptions.yaml#/components/schemas/OprcIdNameOption'
         card_media:
           type: array
           description: Medios de tarjeta autorizados configurados para RC
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
-              financial_entity_id: {type: integer}
-              financial_entity_name: {type: string}
-              bank_code: {type: string, nullable: true}
-              plans:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    id: {type: integer}
-                    name: {type: string}
-                    installments: {type: integer}
-                    has_discount: {type: boolean}
+            $ref: '#/components/schemas/OprcCardMedium'
         card_banks:
           type: array
           items:
-            type: object
-            properties:
-              value: {type: string}
-              name: {type: string}
+            $ref: './oprcoptions.yaml#/components/schemas/OprcValueNameOption'
         third_party_check_sources:
           type: array
           items:
-            type: object
-            properties:
-              id: {type: integer}
-              name: {type: string}
-              account_id: {type: integer}
-              available: {type: number, description: Importe completo del cheque}
+            $ref: '#/components/schemas/OprcThirdPartyCheckSource'
+    OprcAccountingDimensions:
+      type: object
+      description: Sólo se incluyen las dimensiones activas del esquema contable principal. Opciones autorizadas de la organización
+        seleccionada y compartidas.
+      properties:
+        campaigns:
+          type: array
+          items:
+            $ref: './oprcoptions.yaml#/components/schemas/OprcIdNameOption'
+        projects:
+          type: array
+          items:
+            $ref: './oprcoptions.yaml#/components/schemas/OprcIdNameOption'
+    OprcAvailableSource:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        available:
+          type: number
+          description: Saldo disponible en la moneda de estas opciones
+    OprcCheckAccount:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        next_number:
+          type: integer
+          description: Próximo número provisorio para OP
+        manual_number:
+          type: boolean
+        start_number:
+          type: integer
+        end_number:
+          type: integer
+    OprcCheckMedium:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        normalized_bank:
+          type: boolean
+        mandatory_bank:
+          type: boolean
+        bank_id:
+          type: integer
+        bank_name:
+          type: string
+          nullable: true
+        check_deadline:
+          type: string
+          nullable: true
+    OprcCardMedium:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        financial_entity_id:
+          type: integer
+        financial_entity_name:
+          type: string
+        bank_code:
+          type: string
+          nullable: true
+        plans:
+          type: array
+          items:
+            $ref: '#/components/schemas/OprcCardPlan'
+    OprcThirdPartyCheckSource:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        account_id:
+          type: integer
+        available:
+          type: number
+          description: Importe completo del cheque
+    OprcCardPlan:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        installments:
+          type: integer
+        has_discount:
+          type: boolean

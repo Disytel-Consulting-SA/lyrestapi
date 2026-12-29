@@ -1,0 +1,11 @@
+components:
+  schemas:
+    OprcPartner:
+      type: object
+      properties:
+        id:
+          type: integer
+        value:
+          type: string
+        name:
+          type: string

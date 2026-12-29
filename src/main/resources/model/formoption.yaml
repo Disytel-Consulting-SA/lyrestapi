@@ -1,0 +1,22 @@
+components:
+  schemas:
+    FormOption:
+      type: object
+      properties:
+        ad_menu_id:
+          type: integer
+        target_id:
+          type: integer
+          description: AD_Form_ID
+        name:
+          type: string
+        type:
+          type: string
+          enum:
+            - form
+        classname:
+          type: string
+          nullable: true
+          description: Clase de AD_Form que identifica el formulario
+        read_only:
+          type: boolean

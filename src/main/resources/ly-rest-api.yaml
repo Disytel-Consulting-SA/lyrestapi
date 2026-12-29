@@ -21,20 +21,6 @@ components:
 
 
 paths:
-  /v1.0/forms/options:
-    $ref: ./paths/forms_options.yaml
-  /v1.0/oprc/forms/{formId}/options:
-    $ref: ./paths/oprc_options.yaml
-  /v1.0/oprc/forms/{formId}/partners:
-    $ref: ./paths/oprc_partners.yaml
-  /v1.0/oprc/forms/{formId}/preview:
-    $ref: ./paths/oprc_preview.yaml
-  /v1.0/oprc/forms/{formId}/issue:
-    $ref: ./paths/oprc_issue.yaml
-  /v1.0/oprc/forms/{formId}/documents/{allocationId}/print:
-    $ref: ./paths/oprc_print.yaml
-  /v1.0/oprc/forms/{formId}/documents/{allocationId}/invoices/{invoiceId}/print:
-    $ref: ./paths/oprc_invoice_print.yaml
   /token/options:
     $ref: ./paths/token_options.yaml
 # operative end-points
@@ -605,4 +591,18 @@ paths:
     $ref: ./paths/createfrom_tab_record.yaml
   /v1.0/createfrom/{tabId}/{recordId}/lines:
     $ref: ./paths/createfrom_tab_record_lines.yaml
-
+# OP/RC end-points
+  /v1.0/forms/options:
+    $ref: ./paths/forms_options.yaml
+  /v1.0/oprc/forms/{formId}/options:
+    $ref: ./paths/oprc_options.yaml
+  /v1.0/oprc/forms/{formId}/partners:
+    $ref: ./paths/oprc_partners.yaml
+  /v1.0/oprc/forms/{formId}/preview:
+    $ref: ./paths/oprc_preview.yaml
+  /v1.0/oprc/forms/{formId}/issue:
+    $ref: ./paths/oprc_issue.yaml
+  /v1.0/oprc/forms/{formId}/documents/{allocationId}/print:
+    $ref: ./paths/oprc_print.yaml
+  /v1.0/oprc/forms/{formId}/documents/{allocationId}/invoices/{invoiceId}/print:
+    $ref: ./paths/oprc_invoice_print.yaml

@@ -1,0 +1,571 @@
+components:
+  schemas:
+    OprcPreviewRequest:
+      type: object
+      required:
+        - partner_id
+        - date
+      properties:
+        partner_id:
+          type: integer
+        date:
+          type: string
+          format: date
+        all_invoices:
+          type: boolean
+          default: true
+        org_id:
+          type: integer
+          description: Organización activa autorizada de la compañía; por defecto la del token
+        document_type_id:
+          type: integer
+          description: Tipo de documento admitido por CORE
+        description:
+          type: string
+          maxLength: 2000
+        payment_rule:
+          type: string
+          description: Condición disponible en el modelo CORE
+        due_date:
+          type: string
+          format: date
+          description: Fecha de corte; en RC coincide con fecha de operación
+        advance:
+          type: boolean
+          default: false
+        advance_amount:
+          type: number
+          default: 0
+          description: Importe adelantado en moneda de la compañía
+        receipt_pos:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Punto de venta manual de RC con locale fiscal activo, sólo si CORE no puede determinarlo automáticamente.
+        grouping:
+          $ref: '#/components/schemas/OprcGroupingRequest'
+        selections:
+          type: array
+          items:
+            $ref: '#/components/schemas/OprcSelection'
+        campaign_id:
+          type: integer
+          description: Campaña opcional de la operación; requiere dimensión activa y payment_media
+        project_id:
+          type: integer
+          description: Proyecto opcional de la operación; requiere dimensión activa y payment_media
+        document_exchange_rate:
+          $ref: '#/components/schemas/OprcDocumentExchangeRateRequest'
+        payment_currency_id:
+          type: integer
+          description: Moneda del editor de medios; por defecto la moneda de compañía. No altera los medios ya cargados.
+        exchange_resolution:
+          $ref: '#/components/schemas/OprcExchangeResolution'
+        suggest_payment:
+          $ref: '#/components/schemas/OprcSuggestPayment'
+        payment_media:
+          type: array
+          maxItems: 100
+          description: >
+            Omitir para conservar la consulta original; enviar [] para recuperar las opciones de pago. Cada medio puede indicar
+            su moneda; si se omite se conserva la moneda de compañía. Sin persistencia.
+          items:
+            $ref: '#/components/schemas/OprcPaymentMedium'
+    OprcGroupingRequest:
+      type: object
+      description: >
+        Selección global de RC normal para clientes con agrupación activa. No combinar con selections no vacía. Default propone
+        el monto de CORE; amount distribuye un importe en moneda compañía; all cobra todos los comprobantes. Default en la
+        carga inicial de un cliente no agrupado se ignora. Omitir mantiene el contrato anterior.
+      required:
+        - mode
+      properties:
+        mode:
+          type: string
+          enum:
+            - default
+            - amount
+            - all
+        amount:
+          type: number
+          minimum: 0
+          description: Obligatorio exclusivamente en modo amount
+    OprcSelection:
+      type: object
+      required:
+        - invoice_id
+        - schedule_id
+      properties:
+        invoice_id:
+          type: integer
+        schedule_id:
+          type: integer
+        company_currency:
+          type: boolean
+          default: false
+        amount:
+          type: number
+          nullable: true
+          description: Importe original o en moneda compañía según company_currency; null selecciona el saldo completo según
+            CORE.
+    OprcDocumentExchangeRateRequest:
+      type: object
+      description: Tasa manual opcional del comprobante, exclusivamente para la moneda extranjera determinada por CORE. Omitir
+        para utilizar la tasa del día. No es la tasa del medio de pago.
+      required:
+        - currency_id
+        - rate
+      properties:
+        currency_id:
+          type: integer
+        rate:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+    OprcExchangeResolution:
+      type: object
+      description: Decisión explícita sobre la diferencia de cambio calculada en el preview; se invalida si cambia el importe.
+      required:
+        - amount
+        - emit
+        - include
+      properties:
+        amount:
+          type: number
+        emit:
+          type: boolean
+        include:
+          type: boolean
+        document_type_id:
+          type: integer
+          default: 0
+    OprcSuggestPayment:
+      type: object
+      description: >
+        Sólo para sugerir el importe del medio aún no incorporado. Requiere payment_media con los medios existentes (sin el
+        medio que se está editando), y payment_currency_id de la moneda del candidato. No agrega el medio, no emite ni devuelve
+        una confirmación de emisión.
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          enum:
+            - cash
+            - transfer
+            - credit
+            - advance
+            - check
+            - card
+        currency_id:
+          type: integer
+          description: Si se informa debe coincidir con payment_currency_id
+        exchange_rate:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+        payment_medium_id:
+          type: integer
+          description: Medio de cobro configurado para RC
+        source_id:
+          type: integer
+          description: Nota de crédito o anticipo seleccionado
+        source_kind:
+          type: string
+          enum:
+            - payment
+            - cash
+        plan_id:
+          type: integer
+          description: Plan de tarjeta seleccionado
+    OprcPaymentMedium:
+      type: object
+      required:
+        - type
+        - amount
+      anyOf:
+        - required:
+            - account_id
+        - required:
+            - source_id
+        - required:
+            - plan_id
+        - required:
+            - withholding_schema_id
+      properties:
+        type:
+          type: string
+          enum:
+            - cash
+            - transfer
+            - credit
+            - advance
+            - check
+            - third_party_check
+            - card
+            - withholding
+        currency_id:
+          type: integer
+          description: Moneda original del medio; por defecto compañía
+        exchange_rate:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          description: Tasa propia opcional sólo para efectivo
+          transferencia y cheque de OP en moneda extranjera. Los anticipos bancarios utilizan su tasa histórica de CORE.: null
+        account_id:
+          type: integer
+          description: C_Cash_ID
+          C_BankAccount_ID o C_BankAccountDoc_ID según tipo y circuito: null
+        source_id:
+          type: integer
+          description: C_Invoice_ID para credit
+          identificador del anticipo para advance o C_Payment_ID para third_party_check: null
+        source_kind:
+          type: string
+          enum:
+            - payment
+            - cash
+          description: Obligatorio para advance; identifica C_Payment o C_CashLine
+        payment_medium_id:
+          type: integer
+          description: C_POSPaymentMedium_ID requerido para RC
+        withholding_schema_id:
+          type: integer
+          description: C_RetencionSchema_ID de retención sufrida; obligatorio para withholding en RC y moneda de compañía
+        amount:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: Importe en la moneda original del medio
+        reference:
+          type: string
+          maxLength: 255
+          description: Obligatorio para transferencia y cheque manual; máximo 20 caracteres para cheque
+          ? numeración automática sin reserva; cupón opcional de hasta 30 caracteres para tarjeta; obligatorio y hasta 60
+            caracteres para certificado de retención
+          : null
+        date:
+          type: string
+          format: date
+          description: Fecha de transferencia
+          emisión de cheque o certificado de retención: null
+        due_date:
+          type: string
+          format: date
+          description: Vencimiento de cheque
+        payee:
+          type: string
+          maxLength: 60
+        bank_name:
+          type: string
+          maxLength: 255
+        bank_id:
+          type: integer
+          description: Banco normalizado para RC
+        plan_id:
+          type: integer
+          description: Plan vigente de la entidad financiera del medio de tarjeta (RC)
+        card_bank_code:
+          type: string
+          description: Banco de la referencia CORE para tarjeta
+        card_last4:
+          type: string
+          pattern: ^(?:[0-9]{4})?$
+          description: Sólo los últimos cuatro dígitos opcionales
+        coupon_batch:
+          type: string
+          maxLength: 30
+          description: Lote del cupón de tarjeta
+        drawer_tax_id:
+          type: string
+          maxLength: 255
+        description:
+          type: string
+          maxLength: 255
+    OprcPreviewResponse:
+      type: object
+      properties:
+        currency_id:
+          type: integer
+        currency:
+          type: string
+        total:
+          type: number
+        receipt_pos:
+          $ref: '#/components/schemas/OprcReceiptPos'
+        grouping:
+          $ref: '#/components/schemas/OprcGroupingResult'
+        document_exchange_rate:
+          $ref: '#/components/schemas/OprcDocumentExchangeRateResult'
+        exchange_difference:
+          type: number
+          description: Diferencia de cambio informativa calculada por CORE en moneda de compañía; no se emiten documentos
+            ni asientos
+        exchange_options:
+          $ref: '#/components/schemas/OprcExchangeOptions'
+        issuance:
+          $ref: '#/components/schemas/OprcIssuance'
+        payment_suggestion:
+          $ref: '#/components/schemas/OprcPaymentSuggestion'
+        payment_total:
+          type: number
+          description: Suma de medios calculada por CORE
+        payment_balance:
+          type: number
+          description: Saldo provisorio según CORE incluyendo las retenciones y descuentos aplicables
+        payment_discounts:
+          type: number
+          description: Descuentos de RC; valor negativo indica recargo
+        withholding_total:
+          type: number
+          description: Total de retenciones calculadas o sufridas en moneda de compañía; no incluido en payment_total
+        overdue_charge:
+          type: number
+          description: Sólo RC; cargo de organización por vencimiento incluido en total
+        automatic_withholdings:
+          type: array
+          description: Retenciones automáticas de OP normal, no editables; se recalculan por CORE.
+          items:
+            $ref: '#/components/schemas/OprcAutomaticWithholding'
+        payment_currencies:
+          type: array
+          description: Monedas autorizadas según CORE y tasa del día propuesta por CORE.
+          items:
+            $ref: '#/components/schemas/OprcPaymentCurrency'
+        payment_details:
+          type: array
+          description: Equivalentes de los medios aceptados por CORE en el mismo orden del request, incluyendo las retenciones
+            sufridas.
+          items:
+            $ref: '#/components/schemas/OprcPaymentDetail'
+        payment_options:
+          $ref: './oprcpaymentoptions.yaml#/components/schemas/OprcPaymentOptions'
+        payment_options_by_currency:
+          type: object
+          description: Opciones de las monedas utilizadas por el editor y los medios de pago existentes, indexadas por ID
+            de moneda.
+          additionalProperties:
+            $ref: './oprcpaymentoptions.yaml#/components/schemas/OprcPaymentOptions'
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/OprcPendingDocument'
+    OprcReceiptPos:
+      type: object
+      description: Presente en RC con locale fiscal activo. Se reconstruye en cada operación.
+      required:
+        - number
+        - automatic
+      properties:
+        number:
+          type: integer
+          nullable: true
+        automatic:
+          type: boolean
+          description: Sólo lectura cuando CORE encuentra el punto de venta
+    OprcGroupingResult:
+      type: object
+      description: Presente si se solicitó agrupación de un cliente configurado para agrupar.
+      required:
+        - mode
+        - amount
+      properties:
+        mode:
+          type: string
+          enum:
+            - default
+            - amount
+            - all
+        amount:
+          type: string
+          description: Importe decimal global en moneda compañía
+        error:
+          type: string
+          description: Error de conversión en carga inicial; no hay selección aplicable
+    OprcDocumentExchangeRateResult:
+      type: object
+      description: Presente si CORE determina una moneda extranjera para el comprobante; rate puede ser null si falta la tasa
+        del día.
+      properties:
+        currency_id:
+          type: integer
+        currency:
+          type: string
+        rate:
+          type: string
+          nullable: true
+          description: Decimal exacto sin pérdida de precisión
+        manual:
+          type: boolean
+    OprcExchangeOptions:
+      type: object
+      properties:
+        required:
+          type: boolean
+        confirmed:
+          type: boolean
+        amount:
+          type: number
+        percent:
+          type: number
+        amount_limit:
+          type: number
+        percent_limit:
+          type: number
+        suggested_emit:
+          type: boolean
+        emit:
+          type: boolean
+        include:
+          type: boolean
+        document_type_id:
+          type: integer
+        document_types:
+          type: array
+          items:
+            $ref: './oprcoptions.yaml#/components/schemas/OprcIdNameOption'
+    OprcIssuance:
+      type: object
+      description: Presente en la etapa de medios de pago salvo al solicitar suggest_payment. Habilitación y confirmación
+        de la emisión sin reservar numeración.
+      properties:
+        eligible:
+          type: boolean
+        reason:
+          type: string
+          nullable: true
+        document_no:
+          type: string
+          description: Número provisorio a confirmar; no reservado
+        fingerprint:
+          type: string
+          description: Identificador de la simulación a confirmar
+        partial_payment:
+          type: boolean
+          description: Requiere confirmar pago parcial según configuración de la entidad
+        bank_warning:
+          type: boolean
+          description: Requiere aceptar advertencia de cuenta de pago electrónico
+        balance_difference:
+          type: boolean
+          description: Requiere confirmar diferencia dentro de la tolerancia configurada
+        authorization:
+          $ref: '#/components/schemas/OprcAuthorizationRequirement'
+    OprcPaymentSuggestion:
+      type: object
+      description: Sólo cuando se solicita suggest_payment; importe decimal sugerido en la moneda del medio.
+      required:
+        - currency_id
+        - amount
+        - exchange_rate
+      properties:
+        currency_id:
+          type: integer
+        amount:
+          type: string
+        exchange_rate:
+          type: string
+          nullable: true
+    OprcAutomaticWithholding:
+      type: object
+      properties:
+        name:
+          type: string
+        amount:
+          type: number
+    OprcPaymentCurrency:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        rate:
+          type: string
+          nullable: true
+    OprcPaymentDetail:
+      type: object
+      properties:
+        currency_id:
+          type: integer
+        company_amount:
+          type: number
+        exchange_rate:
+          type: string
+          nullable: true
+    OprcPendingDocument:
+      type: object
+      properties:
+        invoice_id:
+          type: integer
+        schedule_id:
+          type: integer
+        document_no:
+          type: string
+        date_invoiced:
+          type: string
+          format: date
+          nullable: true
+        due_date:
+          type: string
+          format: date
+          nullable: true
+        currency_id:
+          type: integer
+        currency:
+          type: string
+        organization:
+          type: string
+        total_amount:
+          type: number
+          nullable: true
+        total_company_amount:
+          type: number
+          nullable: true
+        open_discount_company_amount:
+          type: number
+          nullable: true
+          description: Sólo OP
+        discount_company_amount:
+          type: number
+          nullable: true
+          description: Sólo RC
+        total_company_at_invoice:
+          type: number
+          nullable: true
+          description: Sólo RC
+        open_company_at_invoice:
+          type: number
+          nullable: true
+          description: Sólo RC
+        open_amount:
+          type: number
+          nullable: true
+        open_company_amount:
+          type: number
+          nullable: true
+        amount:
+          type: number
+          nullable: true
+        company_amount:
+          type: number
+          nullable: true
+    OprcAuthorizationRequirement:
+      type: object
+      description: Presente sólo si CORE requiere autorización adicional para una OP normal.
+      required:
+        - mode
+        - reason
+      properties:
+        mode:
+          type: string
+          enum:
+            - unique_key
+            - user_password
+        reason:
+          type: string
+        pending_count:
+          type: integer
+        applied_count:
+          type: integer

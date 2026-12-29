@@ -1,0 +1,58 @@
+components:
+  schemas:
+    OprcOptions:
+      type: object
+      properties:
+        org_id:
+          type: integer
+        organizations:
+          type: array
+          items:
+            $ref: '#/components/schemas/OprcIdNameOption'
+        document_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/OprcDocumentTypeOption'
+        default_document_type_id:
+          type: integer
+          nullable: true
+        payment_rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/OprcValueNameOption'
+        default_payment_rule:
+          type: string
+        currency_id:
+          type: integer
+        currency:
+          type: string
+        independent_due_date:
+          type: boolean
+    OprcIdNameOption:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+    OprcDocumentTypeOption:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        key:
+          type: string
+          nullable: true
+        next_document_no:
+          type: string
+          nullable: true
+          description: Próximo número provisorio sin reserva ni incremento de secuencia
+    OprcValueNameOption:
+      type: object
+      properties:
+        value:
+          type: string
+        name:
+          type: string

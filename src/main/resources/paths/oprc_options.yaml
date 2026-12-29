@@ -21,36 +21,6 @@ get:
       content:
         application/json:
           schema:
-            type: object
-            properties:
-              org_id: {type: integer}
-              organizations:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    id: {type: integer}
-                    name: {type: string}
-              document_types:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    id: {type: integer}
-                    name: {type: string}
-                    key: {type: string, nullable: true}
-                    next_document_no: {type: string, nullable: true, description: Próximo número provisorio sin reserva ni incremento de secuencia}
-              default_document_type_id: {type: integer, nullable: true}
-              payment_rules:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    value: {type: string}
-                    name: {type: string}
-              default_payment_rule: {type: string}
-              currency_id: {type: integer}
-              currency: {type: string}
-              independent_due_date: {type: boolean}
+            $ref: '../model/oprcoptions.yaml#/components/schemas/OprcOptions'
     "403":
       description: Formulario o contexto no autorizado

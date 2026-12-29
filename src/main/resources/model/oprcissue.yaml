@@ -1,0 +1,93 @@
+components:
+  schemas:
+    OprcIssueRequest:
+      allOf:
+        - $ref: './oprcpreview.yaml#/components/schemas/OprcPreviewRequest'
+        - $ref: '#/components/schemas/OprcIssueConfirmation'
+    OprcIssueConfirmation:
+      type: object
+      required:
+        - document_type_id
+        - payment_media
+        - expected_document_no
+        - expected_fingerprint
+      properties:
+        expected_document_no:
+          type: string
+          maxLength: 120
+        expected_fingerprint:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{43}$
+        confirm_partial:
+          type: boolean
+          default: false
+        confirm_bank_warning:
+          type: boolean
+          default: false
+        confirm_balance_difference:
+          type: boolean
+          default: false
+        authorization:
+          $ref: '#/components/schemas/OprcAuthorizationCredentials'
+    OprcAuthorizationCredentials:
+      type: object
+      writeOnly: true
+      description: Sólo si el preview requiere autorización adicional. Las credenciales se validan en la emisión sin cambiar
+        el usuario de sesión.
+      required:
+        - password
+      properties:
+        username:
+          type: string
+          maxLength: 255
+          writeOnly: true
+          description: Omitir para clave única
+        password:
+          type: string
+          format: password
+          maxLength: 512
+          writeOnly: true
+    OprcIssueResponse:
+      type: object
+      required:
+        - allocation_id
+        - document_no
+        - doc_status
+      properties:
+        allocation_id:
+          type: integer
+        document_no:
+          type: string
+        doc_status:
+          type: string
+          enum:
+            - CO
+            - CL
+        additional_documents:
+          type: array
+          description: Documentos adicionales de descuento/recargo generados por CORE durante el RC y accesibles al perfil.
+          items:
+            $ref: '#/components/schemas/OprcAdditionalDocument'
+        additional_documents_warning:
+          type: string
+          description: Aviso de recuperación de documentos adicionales; no invalida la emisión confirmada.
+    OprcAdditionalDocument:
+      type: object
+      required:
+        - invoice_id
+        - document_no
+        - kind
+        - printable
+      properties:
+        invoice_id:
+          type: integer
+        document_no:
+          type: string
+        kind:
+          type: string
+          enum:
+            - credit
+            - debit
+        printable:
+          type: boolean
+          description: False para comprobantes que requieren impresión fiscal

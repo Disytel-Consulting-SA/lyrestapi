@@ -21,11 +21,7 @@ get:
           schema:
             type: array
             items:
-              type: object
-              properties:
-                id: {type: integer}
-                value: {type: string}
-                name: {type: string}
+              $ref: '../model/oprcpartner.yaml#/components/schemas/OprcPartner'
     "400":
       description: Página inválida
     "403":
