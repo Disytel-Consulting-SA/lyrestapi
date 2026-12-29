@@ -1,175 +1,175 @@
 components:
   schemas:
     OprcPaymentOptions:
-    type: object
-    description: Presente únicamente cuando se informa payment_media
-    properties:
-      currency_id: {type: integer, description: Moneda a la que pertenecen estas opciones}
-      dimensions:
-        type: object
-        description: Sólo se incluyen las dimensiones activas del esquema contable principal. Opciones autorizadas de la organización seleccionada y compartidas.
-        properties:
-          campaigns:
-            type: array
-            items:
-              type: object
-              properties:
-                id: {type: integer}
-                name: {type: string}
-          projects:
-            type: array
-            items:
-              type: object
-              properties:
-                id: {type: integer}
-                name: {type: string}
-      available_types:
-        type: array
-        description: Tipos implementados y habilitados según el modelo, contexto y perfil.
-        items: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check, card, withholding]}
-      cash_accounts:
-        type: array
-        items:
+      type: object
+      description: Presente únicamente cuando se informa payment_media
+      properties:
+        currency_id: {type: integer, description: Moneda a la que pertenecen estas opciones}
+        dimensions:
           type: object
+          description: Sólo se incluyen las dimensiones activas del esquema contable principal. Opciones autorizadas de la organización seleccionada y compartidas.
           properties:
-            id: {type: integer}
-            name: {type: string}
-      bank_accounts:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-      cash_media:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-      transfer_media:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-      credit_media:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-      advance_media:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-      credit_sources:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-            available: {type: number, description: Saldo disponible en la moneda de estas opciones}
-      advance_payment_sources:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-            available: {type: number, description: Saldo disponible en la moneda de estas opciones}
-      advance_cash_sources:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-            available: {type: number, description: Saldo disponible en la moneda de estas opciones}
-      check_accounts:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-            next_number: {type: integer, description: Próximo número provisorio para OP}
-            manual_number: {type: boolean}
-            start_number: {type: integer}
-            end_number: {type: integer}
-      check_banks:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-      check_media:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-            normalized_bank: {type: boolean}
-            mandatory_bank: {type: boolean}
-            bank_id: {type: integer}
-            bank_name: {type: string, nullable: true}
-            check_deadline: {type: string, nullable: true}
-      withholding_media:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-      withholding_schemas:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-      card_media:
-        type: array
-        description: Medios de tarjeta autorizados configurados para RC
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-            financial_entity_id: {type: integer}
-            financial_entity_name: {type: string}
-            bank_code: {type: string, nullable: true}
-            plans:
+            campaigns:
               type: array
               items:
                 type: object
                 properties:
                   id: {type: integer}
                   name: {type: string}
-                  installments: {type: integer}
-                  has_discount: {type: boolean}
-      card_banks:
-        type: array
-        items:
-          type: object
-          properties:
-            value: {type: string}
-            name: {type: string}
-      third_party_check_sources:
-        type: array
-        items:
-          type: object
-          properties:
-            id: {type: integer}
-            name: {type: string}
-            account_id: {type: integer}
-            available: {type: number, description: Importe completo del cheque}
+            projects:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: {type: integer}
+                  name: {type: string}
+        available_types:
+          type: array
+          description: Tipos implementados y habilitados según el modelo, contexto y perfil.
+          items: {type: string, enum: [cash, transfer, credit, advance, check, third_party_check, card, withholding]}
+        cash_accounts:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+        bank_accounts:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+        cash_media:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+        transfer_media:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+        credit_media:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+        advance_media:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+        credit_sources:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+              available: {type: number, description: Saldo disponible en la moneda de estas opciones}
+        advance_payment_sources:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+              available: {type: number, description: Saldo disponible en la moneda de estas opciones}
+        advance_cash_sources:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+              available: {type: number, description: Saldo disponible en la moneda de estas opciones}
+        check_accounts:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+              next_number: {type: integer, description: Próximo número provisorio para OP}
+              manual_number: {type: boolean}
+              start_number: {type: integer}
+              end_number: {type: integer}
+        check_banks:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+        check_media:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+              normalized_bank: {type: boolean}
+              mandatory_bank: {type: boolean}
+              bank_id: {type: integer}
+              bank_name: {type: string, nullable: true}
+              check_deadline: {type: string, nullable: true}
+        withholding_media:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+        withholding_schemas:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+        card_media:
+          type: array
+          description: Medios de tarjeta autorizados configurados para RC
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+              financial_entity_id: {type: integer}
+              financial_entity_name: {type: string}
+              bank_code: {type: string, nullable: true}
+              plans:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: {type: integer}
+                    name: {type: string}
+                    installments: {type: integer}
+                    has_discount: {type: boolean}
+        card_banks:
+          type: array
+          items:
+            type: object
+            properties:
+              value: {type: string}
+              name: {type: string}
+        third_party_check_sources:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: integer}
+              name: {type: string}
+              account_id: {type: integer}
+              available: {type: number, description: Importe completo del cheque}
