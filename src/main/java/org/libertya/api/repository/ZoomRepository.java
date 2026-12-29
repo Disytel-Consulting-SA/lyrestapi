@@ -75,13 +75,7 @@ public class ZoomRepository {
                     : readIdentity(info, spec, recordId, spec.getKeyColumn() + ",IsSOTrx");
             windowId = zoomWindow(spec.getTableName(), record, Boolean.TRUE.equals(schema.isIssotrx()));
             schema = visibleSchema(info, windowId);
-            tab = null;
-            for (WindowSchemaTab candidate : schema.getTabs()) {
-                if (spec.getTableName().equalsIgnoreCase(candidate.getTablename())) {
-                    tab = candidate;
-                    break;
-                }
-            }
+            tab = firstMatchingTab(schema, spec.getTableName());
             if (tab == null)
                 throw new AuthException("La ventana de destino no contiene una pestaña accesible para la tabla referenciada");
         }
@@ -193,13 +187,7 @@ public class ZoomRepository {
             windowId = visible.get(0);
         }
         WindowSchema schema = visibleSchema(info, windowId);
-        WindowSchemaTab tab = null;
-        for (WindowSchemaTab candidate : schema.getTabs()) {
-            if (spec.getTableName().equalsIgnoreCase(candidate.getTablename())) {
-                if (tab != null) throw new ModelException("La ventana contiene varias pestañas para la referencia");
-                tab = candidate;
-            }
-        }
+        WindowSchemaTab tab = firstMatchingTab(schema, spec.getTableName());
         if (tab == null) throw new AuthException("La tabla no tiene una pestaña accesible en la ventana de destino");
         if (recordId > 0) return resolve(info, windowId, tab.getAdTabId(), recordId, null);
         while (tab.getTablevel() > 0) {
@@ -223,6 +211,14 @@ public class ZoomRepository {
         Map<String, Object> result = destination(windowId, tabId, 0, Collections.emptyMap(), false);
         result.put("browse", true);
         return result;
+    }
+
+    /** El esquema visible ya viene ordenado por SeqNo del diccionario. */
+    static WindowSchemaTab firstMatchingTab(WindowSchema schema, String tableName) {
+        for (WindowSchemaTab candidate : schema.getTabs()) {
+            if (tableName.equalsIgnoreCase(candidate.getTablename())) return candidate;
+        }
+        return null;
     }
 
     private boolean canCreate(UserInfo info, int windowId, WindowSchemaTab tab) {
