@@ -29,6 +29,11 @@ post:
             due_date: {type: string, format: date, description: Fecha de corte; en RC coincide con fecha de operación}
             advance: {type: boolean, default: false}
             advance_amount: {type: number, default: 0, description: Importe adelantado en moneda de la compañía}
+            receipt_pos:
+              type: integer
+              format: int32
+              minimum: 1
+              description: Punto de venta manual de RC con locale fiscal activo, sólo si CORE no puede determinarlo automáticamente.
             grouping:
               type: object
               description: >
@@ -136,6 +141,13 @@ post:
               currency_id: {type: integer}
               currency: {type: string}
               total: {type: number}
+              receipt_pos:
+                type: object
+                description: Presente en RC con locale fiscal activo. Se reconstruye en cada operación.
+                required: [number, automatic]
+                properties:
+                  number: {type: integer, nullable: true}
+                  automatic: {type: boolean, description: Sólo lectura cuando CORE encuentra el punto de venta}
               grouping:
                 type: object
                 description: Presente si se solicitó agrupación de un cliente configurado para agrupar.

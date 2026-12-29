@@ -550,3 +550,34 @@ defecto). Ejecutar el método reciboAgrupadoReutilizaSeleccionDeCore de
 OprcModelIntegrationTests, con los parámetros JWT y OPRC_POC de la PoC.
 Contrasta los tres modos y verifica el rechazo de selección individual mixta.
 Usar datos estables, sin vencimientos empatados en el límite del importe parcial.
+
+
+## Cierre de cobertura: punto de venta de RC
+
+Swing y ZK utilizan getPOS/setPOS de VOrdenCobroModel al cambiar organización.
+Se devuelve receipt_pos (number, automatic) sólo si LOCALE_AR_ACTIVE. El valor
+automático proviene de updateOrg/getPOSNumber de CORE (caja diaria o configuración
+de TPV). Si falta, el operador puede ingresar un entero positivo mediante el
+campo opcional receipt_pos del request. Se rechaza la sustitución del valor
+automático y el uso en OP o sin locale fiscal. El valor efectivo se incorpora
+a la huella en RC fiscal, por lo que un preview anterior al despliegue debe
+recalcularse antes de emitir.
+
+La UI conserva el valor manual en previews de selección, medios, sugerencia y
+emisión, y lo vuelve a solicitar al reiniciar la consulta de cabecera. En la
+primera pestaña puede modificarse (al recalcular se reinician los medios).
+No se asigna POS a mano a una factura ni se consume numeración en preview.
+CORE sigue resolviendo el tipo de documento, letra y punto de venta de las
+NC/ND. Para selección manual, se valida adicionalmente el tipo de documento
+que CORE resuelve durante la emisión contra la compañía, vigencia y permisos
+del perfil. Una configuración inexistente puede fallar en esa etapa, como en
+CORE; el preview no genera facturas ficticias ni presupone qué tipo de documento
+usarán descuentos/recargos. No se incorpora soporte para controladores fiscales
+en navegador.
+
+## Revisión final y plan de validación
+
+Ver [matriz de pruebas OP/RC](pruebas-oprc.md) para familias revisadas, criterios
+de equivalencia, diferencias intencionales y casos funcionales/de regresión.
+La revisión estática y las compilaciones confirmadas no sustituyen la ejecución
+en una base de pruebas ni certifican integraciones fiscales/externas.

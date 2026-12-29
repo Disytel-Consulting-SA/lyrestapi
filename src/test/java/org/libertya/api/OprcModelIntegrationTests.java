@@ -125,6 +125,53 @@ class OprcModelIntegrationTests {
         }
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named = "OPRC_POC_RECEIPT_FORM_ID", matches = "[0-9]+")
+    void reciboRespetaPuntoDeVentaDeCore() throws Exception {
+        UserInfo info = contextualUser();
+        int formId = requiredId("OPRC_POC_RECEIPT_FORM_ID");
+        OprcSelectionService.PreviewRequest request = new OprcSelectionService.PreviewRequest();
+        request.partner_id = requiredId("OPRC_POC_CUSTOMER_ID");
+        request.date = LocalDate.now().toString();
+        request.all_invoices = true;
+        Integer expected;
+        boolean fiscal;
+        try (ScopedCoreContext.Scope ignored = ScopedCoreContext.open(info.getCtx())) {
+            VOrdenCobroModel core = new VOrdenCobroModel();
+            try {
+                core.setActualizarFacturasAuto(false);
+                core.updateOrg(info.getOrgID());
+                expected = core.getPOS();
+                fiscal = core.LOCALE_AR_ACTIVE;
+            } finally {
+                core.dispose();
+            }
+        }
+        Map<String, Object> result = oprc.preview(info, formId, request);
+        if (!fiscal) {
+            assertFalse(result.containsKey("receipt_pos"));
+            request.receipt_pos = 1;
+            assertThrows(ModelException.class, () -> oprc.preview(info, formId, request));
+            return;
+        }
+        Map<?, ?> pos = (Map<?, ?>) result.get("receipt_pos");
+        assertNotNull(pos);
+        boolean automatic = expected != null && expected > 0;
+        assertEquals(automatic, pos.get("automatic"));
+        assertEquals(automatic ? expected : null, pos.get("number"));
+        if (automatic) {
+            request.receipt_pos = expected == 1 ? 2 : 1;
+            assertThrows(ModelException.class, () -> oprc.preview(info, formId, request));
+        } else {
+            request.receipt_pos = 1;
+            Map<?, ?> manual = (Map<?, ?>) oprc.preview(info, formId, request).get("receipt_pos");
+            assertEquals(1, manual.get("number"));
+            assertEquals(false, manual.get("automatic"));
+        }
+        request.receipt_pos = 0;
+        assertThrows(ModelException.class, () -> oprc.preview(info, formId, request));
+    }
+
     private void probar(boolean cobro, int partnerId) throws Exception {
         UserInfo info = contextualUser();
         Properties previous = Env.getCtx();

@@ -139,6 +139,8 @@ public class OprcSelectionService {
         public Integer payment_currency_id;
         public List<Selection> selections;
         public GroupingRequest grouping;
+        // Punto de venta manual de RC, únicamente si CORE no lo determina.
+        public Integer receipt_pos;
         // null conserva la respuesta de la primera etapa; [] inicia la simulación de medios.
         public List<PaymentMedium> payment_media;
         // Sólo preview: referencia del medio aún no cargado, sin importe.
@@ -980,12 +982,29 @@ public class OprcSelectionService {
     private static class ReceiptPreviewModel extends VOrdenCobroModel {
         private GeneratorRetenciones previewGenerator;
         private boolean assumeDiscount;
+        private UserInfo manualPosUser;
         private final List<MInvoice> additionalInvoices = new ArrayList<>();
 
         @Override
         protected void makeCustomDebitsCredits(Vector<MedioPago> pays) throws Exception {
             additionalInvoices.clear();
             super.makeCustomDebitsCredits(pays);
+        }
+
+        @Override
+        protected MInvoice setDocType(MInvoice invoice, boolean credit) throws Exception {
+            MInvoice result = super.setDocType(invoice, credit);
+            if (manualPosUser != null) {
+                // CORE resuelve clave, letra, organización y POS. Al optar por
+                // un POS manual, no permitir elegir indirectamente un tipo de
+                // documento fuera del alcance del perfil.
+                MDocType type = new MDocType(getCtx(), result.getC_DocTypeTarget_ID(), getTrxName());
+                if (type.getID() <= 0 || !type.isActive()
+                        || type.getAD_Client_ID() != manualPosUser.getClientID())
+                    throw new AuthException("Tipo de comprobante del punto de venta no disponible");
+                ClientOrgAuth.validate(manualPosUser, type);
+            }
+            return result;
         }
 
         @Override
@@ -1695,6 +1714,7 @@ public class OprcSelectionService {
         snapshot.put("advance", request.advance);
         snapshot.put("advance_amount", request.advance_amount);
         snapshot.put("exchange_resolution", request.exchange_resolution);
+        if (result.containsKey("receipt_pos")) snapshot.put("receipt_pos", result.get("receipt_pos"));
         // No alterar la huella de los consumidores anteriores.
         if (request.grouping != null) snapshot.put("grouping", request.grouping);
         if (authorization != null) snapshot.put("authorization", authorization);
@@ -1994,6 +2014,27 @@ public class OprcSelectionService {
                 }
                 model.setDescription(body.description == null ? "" : body.description);
                 model.updateOrg(orgId);
+                Map<String, Object> receiptPos = null;
+                if (model instanceof ReceiptPreviewModel && ((ReceiptPreviewModel) model).LOCALE_AR_ACTIVE) {
+                    ReceiptPreviewModel rcModel = (ReceiptPreviewModel) model;
+                    Integer automatic = rcModel.getPOS();
+                    boolean hasAutomatic = automatic != null && automatic > 0;
+                    if (body.receipt_pos != null) {
+                        if (body.receipt_pos <= 0)
+                            throw new ModelException("Ingrese un número de punto de venta válido");
+                        if (hasAutomatic && !automatic.equals(body.receipt_pos))
+                            throw new ModelException("El punto de venta fue determinado automáticamente por CORE");
+                        if (!hasAutomatic) {
+                            rcModel.setPOS(body.receipt_pos);
+                            rcModel.manualPosUser = info;
+                        }
+                    }
+                    receiptPos = new LinkedHashMap<>();
+                    receiptPos.put("number", hasAutomatic ? automatic : body.receipt_pos);
+                    receiptPos.put("automatic", hasAutomatic);
+                } else if (body.receipt_pos != null) {
+                    throw new ModelException("El punto de venta manual sólo corresponde a recibos de cliente con configuración fiscal activa");
+                }
                 model.updateBPartner(body.partner_id);
                 model.setActualizarFacturasAuto(true);
                 model.actualizarFacturas();
@@ -2124,6 +2165,7 @@ public class OprcSelectionService {
                     if (status != VOrdenPagoModel.PROCERROR_OK) throw coreError(model, status);
                 }
                 Map<String, Object> result = new LinkedHashMap<>();
+                if (receiptPos != null) result.put("receipt_pos", receiptPos);
                 if (groupingInfo != null) {
                     result.put("grouping", groupingInfo);
                     result.put("overdue_charge", ((VOrdenCobroModel) model).getOrgCharge());
