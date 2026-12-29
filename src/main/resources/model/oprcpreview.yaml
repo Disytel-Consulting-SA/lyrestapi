@@ -183,15 +183,22 @@ components:
       required:
         - type
         - amount
-      anyOf:
-        - required:
-            - account_id
-        - required:
-            - source_id
-        - required:
-            - plan_id
-        - required:
-            - withholding_schema_id
+      # Rechazar la ausencia simultánea de los cuatro identificadores.
+      # Equivale a anyOf(required), sin introducir un modelo polimórfico.
+      not:
+        allOf:
+          - not:
+              required:
+                - account_id
+          - not:
+              required:
+                - source_id
+          - not:
+              required:
+                - plan_id
+          - not:
+              required:
+                - withholding_schema_id
       properties:
         type:
           type: string
