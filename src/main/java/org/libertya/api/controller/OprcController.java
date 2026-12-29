@@ -76,9 +76,9 @@ public class OprcController {
                     .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"comprobante-" + allocationId + ".pdf\"")
                     .body(service.print(jwt.infoOf(request), formId, allocationId, printRetentions));
         } catch (AuthException e) {
-            return forbidden(e);
+            return printError(HttpStatus.FORBIDDEN, e.getMessage());
         } catch (ModelException e) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(Collections.singletonMap("message", e.getMessage()));
+            return printError(HttpStatus.CONFLICT, e.getMessage());
         }
     }
 
@@ -92,10 +92,16 @@ public class OprcController {
                     .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"comprobante-" + invoiceId + ".pdf\"")
                     .body(service.printReceiptInvoice(jwt.infoOf(request), formId, allocationId, invoiceId));
         } catch (AuthException e) {
-            return forbidden(e);
+            return printError(HttpStatus.FORBIDDEN, e.getMessage());
         } catch (ModelException e) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(Collections.singletonMap("message", e.getMessage()));
+            return printError(HttpStatus.CONFLICT, e.getMessage());
         }
+    }
+
+    /** El PDF sólo corresponde a una respuesta exitosa; los errores conservan su JSON y estado HTTP. */
+    private ResponseEntity<?> printError(HttpStatus status, String message) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
+                .cacheControl(CacheControl.noStore()).body(Collections.singletonMap("message", message));
     }
 
     private ResponseEntity<?> forbidden(AuthException e) {
