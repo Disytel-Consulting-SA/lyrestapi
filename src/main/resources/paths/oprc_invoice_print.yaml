@@ -1,0 +1,32 @@
+get:
+  summary: Imprime un comprobante de venta vinculado a un recibo de cliente
+  description: >
+    Revalida el formulario RC, la imputación, el comprobante vinculado por débito
+    o crédito y los permisos del proceso. Utiliza el Jasper configurado en el tipo
+    de documento o el proceso Factura (Impresion). No emite ni completa documentos.
+    La impresión mediante controlador fiscal no está disponible.
+  tags: [oprc]
+  operationId: printOprcReceiptInvoice
+  parameters:
+    - in: path
+      name: formId
+      required: true
+      schema: {type: integer}
+    - in: path
+      name: allocationId
+      required: true
+      schema: {type: integer}
+    - in: path
+      name: invoiceId
+      required: true
+      schema: {type: integer}
+  responses:
+    "200":
+      description: PDF del comprobante
+      content:
+        application/pdf:
+          schema: {type: string, format: binary}
+    "403":
+      description: Perfil, formulario o comprobante no autorizado
+    "409":
+      description: Comprobante no imprimible o configuración incompatible

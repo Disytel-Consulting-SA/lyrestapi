@@ -474,3 +474,34 @@ esquema y distintas prioridades de descuento; edición de medio ya aplicado
 (incluido uno con descuento), retenciones y diferencia de cambio; solicitud de
 sugerencia sin modificar los medios, sin emitir, sin crear asignaciones ni
 consumir número; rechazo al usar suggest_payment en issue y regresión del contrato.
+
+
+## Impresión de comprobantes adicionales de RC
+
+El adaptador RC registra las facturas de descuento/recargo creadas por el método
+protegido createCreditDebitInvoice de CORE. Tras confirmar la imputación vuelve
+a leer las facturas emitidas y verifica acceso y vínculo en C_AllocationLine
+(C_Invoice_ID o C_Invoice_Credit_ID). Issue devuelve adicionalmente
+additional_documents (invoice_id, document_no, kind, printable) para RC; un error de
+lectura se informa mediante additional_documents_warning sin negar el éxito de
+la emisión. No se buscan documentos por fechas o numeración ni se modifica CORE.
+
+GET /v1.0/oprc/forms/{formId}/documents/{allocationId}/invoices/{invoiceId}/print
+permite imprimir una factura de venta vinculada a un RC autorizado (el frontend
+sólo ofrece las generadas por el circuito de descuento/recargo). Se revalidan el
+perfil, compañía, organizaciones, estado, acceso a ambos registros y proceso.
+Como en Swing se prefiere AD_Process_ID del tipo de documento; cuando no está
+configurado se resuelve el Value Factura (Impresion). Se admite LaunchInvoice y
+sus subclases Jasper; los procesos alternativos no compatibles no se ejecutan.
+La impresión fiscal por controlador se excluye, como en printCustomDocuments;
+los comprobantes correspondientes se identifican sin ofrecer PDF. No se cambia
+el endpoint histórico de facturas/base64 ni el contrato de impresión OP/RC.
+El PDF se genera bajo la organización de la factura, sin repetir issue.
+La diferencia de cambio por otros mecanismos de CORE no forma parte de la lista
+de descuentos/recargos de printCustomDocuments.
+
+Pruebas pendientes: RC sin descuentos, con NC, con ND, ambos, parcial, adelanto;
+tipo con proceso propio y fallback, tipo fiscal, configuración Jasper incompatible,
+perfil sin acceso a factura/proceso, factura de otra imputación/compañía, OP,
+fallo de PDF y reintento sin nuevas imputaciones; comparar PDF y documentos con
+Swing. Los tests de controlador cubren respuesta PDF, 403 y 409 sin emitir.

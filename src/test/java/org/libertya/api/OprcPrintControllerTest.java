@@ -38,6 +38,38 @@ class OprcPrintControllerTest {
     }
 
     @Test
+    void returnsAdditionalPdfWithoutIssuingAgain() throws Exception {
+        byte[] pdf = new byte[]{'%', 'P', 'D', 'F', '-'};
+        when(jwt.infoOf(request)).thenReturn(info);
+        when(service.printReceiptInvoice(info, 12, 34, 56)).thenReturn(pdf);
+        ResponseEntity<?> response = controller.printReceiptInvoice(12, 34, 56);
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals(MediaType.APPLICATION_PDF, response.getHeaders().getContentType());
+        assertEquals("no-store", response.getHeaders().getCacheControl());
+        assertSame(pdf, response.getBody());
+        verify(service).printReceiptInvoice(info, 12, 34, 56);
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test
+    void rejectsUnrelatedAdditionalDocument() throws Exception {
+        when(jwt.infoOf(request)).thenReturn(info);
+        when(service.printReceiptInvoice(info, 12, 34, 56)).thenThrow(new AuthException("No autorizado"));
+        assertEquals(HttpStatus.FORBIDDEN, controller.printReceiptInvoice(12, 34, 56).getStatusCode());
+        verify(service).printReceiptInvoice(info, 12, 34, 56);
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test
+    void additionalPdfFailureDoesNotRepeatIssue() throws Exception {
+        when(jwt.infoOf(request)).thenReturn(info);
+        when(service.printReceiptInvoice(info, 12, 34, 56)).thenThrow(new ModelException("Sin reporte"));
+        assertEquals(HttpStatus.CONFLICT, controller.printReceiptInvoice(12, 34, 56).getStatusCode());
+        verify(service).printReceiptInvoice(info, 12, 34, 56);
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test
     void deniesUnauthorizedDocument() throws Exception {
         when(jwt.infoOf(request)).thenReturn(info);
         when(service.print(info, 12, 34, false)).thenThrow(new AuthException("No autorizado"));

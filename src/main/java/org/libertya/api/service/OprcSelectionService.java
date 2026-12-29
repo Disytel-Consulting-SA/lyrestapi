@@ -17,6 +17,7 @@ import org.openXpertya.model.MClient;
 import org.openXpertya.model.MAcctSchema;
 import org.openXpertya.model.MAcctSchemaElement;
 import org.openXpertya.model.MInvoice;
+import org.openXpertya.model.CalloutInvoiceExt;
 import org.openXpertya.model.MAllocationHdr;
 import org.openXpertya.model.X_C_AllocationHdr;
 import org.openXpertya.model.AllocationGenerator;
@@ -61,6 +62,8 @@ import java.util.*;
 public class OprcSelectionService {
     private final FormOptionsRepository formOptions;
     private final AdditionalAuthorizationService additionalAuthorization;
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OprcSelectionService.class);
 
     private static final String PAYMENT_CLASS = "org.openXpertya.apps.form.VOrdenPago";
     private static final String RECEIPT_CLASS = "org.openXpertya.apps.form.VOrdenCobro";
@@ -175,6 +178,16 @@ public class OprcSelectionService {
     public byte[] print(UserInfo info, int formId, int allocationId, boolean printRetentions)
             throws AuthException, SQLException, ModelException {
         boolean isReceipt = receipt(info, formId);
+        MAllocationHdr allocation = printableAllocation(info, allocationId, isReceipt);
+        Properties ctx = orgContext(info, allocation.getAD_Org_ID());
+        try (ScopedCoreContext.Scope ignored = ScopedCoreContext.open(ctx)) {
+            return new org.libertya.api.util.OprcReportGenerator().generate(info, ctx, allocation,
+                    isReceipt, !isReceipt && printRetentions);
+        }
+    }
+
+    private MAllocationHdr printableAllocation(UserInfo info, int allocationId, boolean isReceipt)
+            throws AuthException, ModelException {
         if (allocationId <= 0) throw new ModelException("Identificador de comprobante inválido");
         MAllocationHdr allocation = new MAllocationHdr(info.getCtx(), allocationId, null);
         if (allocation.getID() != allocationId || allocation.getAD_Client_ID() != info.getClientID())
@@ -188,10 +201,46 @@ public class OprcSelectionService {
             throw new ModelException("El comprobante no corresponde al formulario");
         if (!Arrays.asList("CO", "CL").contains(allocation.getDocStatus()))
             throw new ModelException("El comprobante no está completo o cerrado");
-        Properties ctx = orgContext(info, allocation.getAD_Org_ID());
+        return allocation;
+    }
+
+    /** Sólo comprobantes de venta vinculados a una imputación RC accesible. */
+    private MInvoice receiptInvoice(UserInfo info, MAllocationHdr allocation, int invoiceId)
+            throws AuthException, ModelException, SQLException {
+        if (invoiceId <= 0) throw new ModelException("Identificador de comprobante inválido");
+        MInvoice invoice = new MInvoice(info.getCtx(), invoiceId, null);
+        if (invoice.getID() != invoiceId || invoice.getAD_Client_ID() != info.getClientID()
+                || !invoice.isSOTrx())
+            throw new AuthException("Comprobante de venta no disponible");
+        ClientOrgAuth.validate(info, invoice);
+        // CORE distingue el débito de la factura utilizada como crédito.
+        String sql = "SELECT 1 FROM C_AllocationLine WHERE C_AllocationHdr_ID=? "
+                + "AND AD_Client_ID=? AND IsActive='Y' AND (C_Invoice_ID=? OR C_Invoice_Credit_ID=?)";
+        try (PreparedStatement ps = DB.prepareStatement(sql, null)) {
+            ps.setInt(1, allocation.getID());
+            ps.setInt(2, info.getClientID());
+            ps.setInt(3, invoiceId);
+            ps.setInt(4, invoiceId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new AuthException("El comprobante no está vinculado al recibo");
+            }
+        }
+        if (!Arrays.asList("CO", "CL").contains(invoice.getDocStatus()))
+            throw new ModelException("El comprobante adicional no está completo o cerrado");
+        return invoice;
+    }
+
+    public byte[] printReceiptInvoice(UserInfo info, int formId, int allocationId, int invoiceId)
+            throws AuthException, SQLException, ModelException {
+        if (!receipt(info, formId)) throw new AuthException("La impresión adicional corresponde a recibos de cliente");
+        MAllocationHdr allocation = printableAllocation(info, allocationId, true);
+        MInvoice invoice = receiptInvoice(info, allocation, invoiceId);
+        Properties ctx = orgContext(info, invoice.getAD_Org_ID());
         try (ScopedCoreContext.Scope ignored = ScopedCoreContext.open(ctx)) {
-            return new org.libertya.api.util.OprcReportGenerator().generate(info, ctx, allocation,
-                    isReceipt, !isReceipt && printRetentions);
+            if (CalloutInvoiceExt.ComprobantesFiscalesActivos()
+                    && MDocType.isFiscalDocType(invoice.getC_DocTypeTarget_ID()))
+                throw new ModelException("El comprobante corresponde a impresión fiscal; consulte el circuito fiscal de Libertya");
+            return new org.libertya.api.util.OprcReportGenerator().generateInvoice(info, ctx, invoice);
         }
     }
 
@@ -920,10 +969,26 @@ public class OprcSelectionService {
         }
     }
 
-    /** Adaptador sólo para preview: inicializa las mismas estructuras en memoria que Swing. */
+    /** Adaptador RC: preview en memoria y seguimiento de documentos adicionales al emitir. */
     private static class ReceiptPreviewModel extends VOrdenCobroModel {
         private GeneratorRetenciones previewGenerator;
         private boolean assumeDiscount;
+        private final List<MInvoice> additionalInvoices = new ArrayList<>();
+
+        @Override
+        protected void makeCustomDebitsCredits(Vector<MedioPago> pays) throws Exception {
+            additionalInvoices.clear();
+            super.makeCustomDebitsCredits(pays);
+        }
+
+        @Override
+        protected MInvoice createCreditDebitInvoice(boolean credit) throws Exception {
+            MInvoice invoice = super.createCreditDebitInvoice(credit);
+            // CORE guarda este objeto y luego lo refresca. Conservar su identidad,
+            // no calcular nuevamente los descuentos ni inferir por fecha/numeración.
+            additionalInvoices.add(invoice);
+            return invoice;
+        }
 
         void assumeDiscount(boolean value) throws ModelException {
             if (isNormalPayment() && assumeDiscount != value) {
@@ -2058,6 +2123,28 @@ public class OprcSelectionService {
                         issued.put("allocation_id", id);
                         issued.put("document_no", hdr.getDocumentNo());
                         issued.put("doc_status", hdr.getDocStatus());
+                        if (model instanceof ReceiptPreviewModel) {
+                            // La emisión ya terminó. Un fallo de lectura del dato
+                            // adicional jamás debe convertirla en una emisión fallida.
+                            List<Map<String, Object>> additional = new ArrayList<>();
+                            ReceiptPreviewModel receiptModel = (ReceiptPreviewModel) model;
+                            for (MInvoice created : receiptModel.additionalInvoices) {
+                                try {
+                                    MInvoice invoice = receiptInvoice(info, hdr, created.getID());
+                                    Map<String, Object> item = new LinkedHashMap<>();
+                                    item.put("invoice_id", invoice.getID());
+                                    item.put("document_no", invoice.getDocumentNo());
+                                    item.put("kind", invoice.isCreditMemo() ? "credit" : "debit");
+                                    item.put("printable", !(receiptModel.LOCALE_AR_ACTIVE
+                                            && MDocType.isFiscalDocType(invoice.getC_DocTypeTarget_ID())));
+                                    additional.add(item);
+                                } catch (Exception | LinkageError e) {
+                                    log.warn("No se pudo recuperar un comprobante adicional del recibo {}", id, e);
+                                    issued.put("additional_documents_warning", "No se pudieron recuperar todos los comprobantes adicionales. Consulte el recibo en Libertya.");
+                                }
+                            }
+                            issued.put("additional_documents", additional);
+                        }
                         return issued;
                     }
                 }

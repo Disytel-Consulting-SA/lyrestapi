@@ -33,6 +33,8 @@ paths:
     $ref: ./paths/oprc_issue.yaml
   /v1.0/oprc/forms/{formId}/documents/{allocationId}/print:
     $ref: ./paths/oprc_print.yaml
+  /v1.0/oprc/forms/{formId}/documents/{allocationId}/invoices/{invoiceId}/print:
+    $ref: ./paths/oprc_invoice_print.yaml
   /token/options:
     $ref: ./paths/token_options.yaml
 # operative end-points

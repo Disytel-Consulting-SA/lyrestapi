@@ -82,6 +82,22 @@ public class OprcController {
         }
     }
 
+    @GetMapping("/v1.0/oprc/forms/{formId}/documents/{allocationId}/invoices/{invoiceId}/print")
+    public ResponseEntity<?> printReceiptInvoice(@PathVariable int formId, @PathVariable int allocationId,
+            @PathVariable int invoiceId) throws SQLException {
+        try {
+            return ResponseEntity.ok()
+                    .contentType(MediaType.APPLICATION_PDF)
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"comprobante-" + invoiceId + ".pdf\"")
+                    .body(service.printReceiptInvoice(jwt.infoOf(request), formId, allocationId, invoiceId));
+        } catch (AuthException e) {
+            return forbidden(e);
+        } catch (ModelException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Collections.singletonMap("message", e.getMessage()));
+        }
+    }
+
     private ResponseEntity<?> forbidden(AuthException e) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Collections.singletonMap("message", e.getMessage()));
     }

@@ -5,6 +5,10 @@ import org.libertya.api.exception.AuthException;
 import org.libertya.api.exception.ModelException;
 import org.openXpertya.JasperReport.LaunchOrdenPago;
 import org.openXpertya.JasperReport.LaunchReciboCliente;
+import org.openXpertya.JasperReport.LaunchInvoice;
+import org.openXpertya.model.MInvoice;
+import org.openXpertya.model.MDocType;
+import org.openXpertya.model.M_Table;
 import org.openXpertya.model.MAllocationHdr;
 import org.openXpertya.model.MPInstance;
 import org.openXpertya.model.MPInstancePara;
@@ -59,21 +63,61 @@ public final class OprcReportGenerator {
             throw new ModelException("No está disponible el launcher Jasper del comprobante");
         }
 
-        // Mismos parámetros de VOrdenPagoModel.mostrarInforme; no se permiten
-        // valores ni nombres de parámetros arbitrarios enviados por el cliente.
+        return render(info, ctx, process, allocation.getID(), 0, 0, printRetentions);
+    }
+
+    /** Selección del informe según VOrdenCobroModel.printCustomDocuments. */
+    public byte[] generateInvoice(UserInfo info, Properties ctx, MInvoice invoice)
+            throws AuthException, ModelException, SQLException {
+        MDocType docType = new MDocType(ctx, invoice.getC_DocTypeTarget_ID(), null);
+        if (docType.getID() <= 0 || (docType.getAD_Client_ID() != 0
+                && docType.getAD_Client_ID() != info.getClientID()))
+            throw new ModelException("Tipo de documento de impresión no disponible");
+        int processId = docType.getAD_Process_ID();
+        if (processId <= 0)
+            processId = resolveProcess(info, invoice.getAD_Org_ID(), "Factura (Impresion)");
+        MProcess process = MProcess.get(ctx, processId);
+        if (process == null || process.getID() != processId || !process.isActive()
+                || (process.getAD_Client_ID() != 0 && process.getAD_Client_ID() != info.getClientID())
+                || (process.getAD_Org_ID() != 0 && process.getAD_Org_ID() != invoice.getAD_Org_ID())
+                || !process.isJasperReport() || process.getAD_JasperReport_ID() <= 0)
+            throw new ModelException("No hay un proceso Jasper de impresión compatible para el documento adicional");
+        MRole role = MRole.get(ctx, info.getRoleID(), info.getUserID(), false);
+        if (role == null || role.getProcessAccess(processId) == null)
+            throw new AuthException("El perfil no tiene acceso al proceso de impresión");
+        try {
+            Class<?> launcher = Class.forName(process.getClassname(), false, getClass().getClassLoader());
+            if (!LaunchInvoice.class.isAssignableFrom(launcher))
+                throw new ModelException("El proceso de impresión no utiliza un launcher de facturas compatible");
+        } catch (ClassNotFoundException | LinkageError | NullPointerException ex) {
+            log.warn("Launcher no disponible para factura, proceso {}", processId, ex);
+            throw new ModelException("No está disponible el launcher Jasper del comprobante");
+        }
+        int tableId = M_Table.getTableID("C_Invoice");
+        if (tableId <= 0) throw new ModelException("Tabla de facturas no disponible");
+        return render(info, ctx, process, 0, tableId, invoice.getID(), false);
+    }
+
+    private byte[] render(UserInfo info, Properties ctx, MProcess process, int allocationId,
+                          int tableId, int recordId, boolean printRetentions) throws ModelException {
+        int processId = process.getID();
         Trx trx = Trx.get("REST-OPRC-PRINT-" + UUID.randomUUID(), true);
         try {
             if (!trx.start()) throw new ModelException("No se pudo iniciar la generación del informe");
-            MPInstance instance = new MPInstance(ctx, processId, 0, trx.getTrxName());
+            MPInstance instance = new MPInstance(ctx, processId, recordId, trx.getTrxName());
             if (!instance.save()) throw new ModelException("No se pudo crear la instancia del informe");
-            MPInstancePara allocationParam = new MPInstancePara(instance, 10);
-            allocationParam.setParameter("C_AllocationHdr_ID", String.valueOf(allocation.getID()));
-            if (!allocationParam.save()) throw new ModelException("No se pudo identificar el comprobante del informe");
-            MPInstancePara retentionParam = new MPInstancePara(instance, 20);
-            retentionParam.setParameter("PrintRetentions", printRetentions ? "Y" : "N");
-            if (!retentionParam.save()) throw new ModelException("No se pudo configurar la impresión de retenciones");
+            if (allocationId > 0) {
+                // Parámetros de VOrdenPagoModel.mostrarInforme.
+                MPInstancePara allocationParam = new MPInstancePara(instance, 10);
+                allocationParam.setParameter("C_AllocationHdr_ID", String.valueOf(allocationId));
+                if (!allocationParam.save()) throw new ModelException("No se pudo identificar el comprobante del informe");
+                MPInstancePara retentionParam = new MPInstancePara(instance, 20);
+                retentionParam.setParameter("PrintRetentions", printRetentions ? "Y" : "N");
+                if (!retentionParam.save()) throw new ModelException("No se pudo configurar la impresión de retenciones");
+            }
 
-            ProcessInfo pi = new ProcessInfo(process.getName(), processId);
+            ProcessInfo pi = allocationId > 0 ? new ProcessInfo(process.getName(), processId)
+                    : new ProcessInfo(process.getName(), processId, tableId, recordId);
             pi.setAD_PInstance_ID(instance.getID());
             pi.setToStreamOnly(true);
             pi.setAD_Client_ID(info.getClientID());
@@ -93,7 +137,7 @@ public final class OprcReportGenerator {
             throw e;
         } catch (RuntimeException | LinkageError e) {
             trx.rollback();
-            log.error("Error generando informe OP/RC {} para imputación {}", processId, allocation.getID(), e);
+            log.error("Error generando informe OP/RC {} (imputación {}, documento {})", processId, allocationId, recordId, e);
             throw new ModelException("No se pudo generar el PDF del comprobante");
         } finally {
             trx.close(false);

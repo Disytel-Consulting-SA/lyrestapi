@@ -48,6 +48,20 @@ post:
               allocation_id: {type: integer}
               document_no: {type: string}
               doc_status: {type: string, enum: [CO, CL]}
+              additional_documents:
+                type: array
+                description: Documentos adicionales de descuento/recargo generados por CORE durante el RC y accesibles al perfil.
+                items:
+                  type: object
+                  required: [invoice_id, document_no, kind, printable]
+                  properties:
+                    invoice_id: {type: integer}
+                    document_no: {type: string}
+                    kind: {type: string, enum: [credit, debit]}
+                    printable: {type: boolean, description: False para comprobantes que requieren impresión fiscal}
+              additional_documents_warning:
+                type: string
+                description: Aviso de recuperación de documentos adicionales; no invalida la emisión confirmada.
     "403":
       description: Perfil o contexto no autorizado
     "409":
