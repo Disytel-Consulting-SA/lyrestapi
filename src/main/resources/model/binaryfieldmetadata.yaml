@@ -1,0 +1,11 @@
+components:
+  schemas:
+    # Nombre histórico del stub, preservado para evitar incompatibilidades Java.
+    InlineResponse2004:
+      type: object
+      properties:
+        present:
+          type: boolean
+        size:
+          type: integer
+          nullable: true

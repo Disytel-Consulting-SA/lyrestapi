@@ -1,0 +1,25 @@
+components:
+  schemas:
+    ZoomResponse:
+      type: object
+      required: [windowId, tabId, recordId, ancestors]
+      properties:
+        windowId:
+          type: integer
+        tabId:
+          type: integer
+        recordId:
+          type: integer
+        canCreate:
+          type: boolean
+          description: Si el perfil puede crear registros en la pestaña contextual
+        browse:
+          type: boolean
+          description: Apertura de mantenimiento sin bloqueo de identidad
+        ancestors:
+          type: object
+          description: Identidades de las pestañas ancestrales, por AD_Tab_ID
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: integer

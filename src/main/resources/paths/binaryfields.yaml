@@ -24,13 +24,7 @@ get:
       content:
         application/json:
           schema:
-            type: object
-            properties:
-              present:
-                type: boolean
-              size:
-                type: integer
-                nullable: true
+            $ref: '../model/binaryfieldmetadata.yaml#/components/schemas/InlineResponse2004'
     '403':
       description: Acceso no autorizado
     '404':

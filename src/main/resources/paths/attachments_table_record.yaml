@@ -19,39 +19,7 @@ get:
       content:
         application/json:
           schema:
-            type: object
-            properties:
-              attachment_id:
-                type: integer
-                nullable: true
-              version:
-                type: string
-                nullable: true
-              text:
-                type: string
-                nullable: true
-              can_write:
-                type: boolean
-              local_enabled:
-                type: boolean
-              remote_enabled:
-                type: boolean
-              local_max_bytes:
-                type: integer
-              remote_max_bytes:
-                type: integer
-              entries:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    index:
-                      type: integer
-                      minimum: 0
-                    name:
-                      type: string
-                    remote:
-                      type: boolean
+            $ref: '../model/attachmentmetadata.yaml#/components/schemas/InlineResponse2003'
     '403':
       description: Acceso no autorizado
     '404':
