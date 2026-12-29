@@ -211,16 +211,13 @@ components:
           type: number
           minimum: 0
           exclusiveMinimum: true
-          description: Tasa propia opcional sólo para efectivo
-          transferencia y cheque de OP en moneda extranjera. Los anticipos bancarios utilizan su tasa histórica de CORE.: null
+          description: Tasa propia opcional sólo para efectivo, transferencia y cheque de OP en moneda extranjera. Los anticipos bancarios utilizan su tasa histórica de CORE.
         account_id:
           type: integer
-          description: C_Cash_ID
-          C_BankAccount_ID o C_BankAccountDoc_ID según tipo y circuito: null
+          description: C_Cash_ID, C_BankAccount_ID o C_BankAccountDoc_ID según tipo y circuito
         source_id:
           type: integer
-          description: C_Invoice_ID para credit
-          identificador del anticipo para advance o C_Payment_ID para third_party_check: null
+          description: C_Invoice_ID para credit, identificador del anticipo para advance o C_Payment_ID para third_party_check
         source_kind:
           type: string
           enum:
@@ -241,15 +238,11 @@ components:
         reference:
           type: string
           maxLength: 255
-          description: Obligatorio para transferencia y cheque manual; máximo 20 caracteres para cheque
-          ? numeración automática sin reserva; cupón opcional de hasta 30 caracteres para tarjeta; obligatorio y hasta 60
-            caracteres para certificado de retención
-          : null
+          description: Obligatorio para transferencia y cheque manual; máximo 20 caracteres para cheque, numeración automática sin reserva; cupón opcional de hasta 30 caracteres para tarjeta; obligatorio y hasta 60 caracteres para certificado de retención
         date:
           type: string
           format: date
-          description: Fecha de transferencia
-          emisión de cheque o certificado de retención: null
+          description: Fecha de transferencia, emisión de cheque o certificado de retención
         due_date:
           type: string
           format: date
