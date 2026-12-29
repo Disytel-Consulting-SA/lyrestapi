@@ -505,3 +505,48 @@ tipo con proceso propio y fallback, tipo fiscal, configuración Jasper incompati
 perfil sin acceso a factura/proceso, factura de otra imputación/compañía, OP,
 fallo de PDF y reintento sin nuevas imputaciones; comparar PDF y documentos con
 Swing. Los tests de controlador cubren respuesta PDF, 403 y 409 sin emitir.
+
+
+## Agrupación de comprobantes en RC
+
+El request opcional grouping ({mode: default|amount|all, amount}) habilita la
+selección global únicamente para RC normal de una entidad con IsGroupInvoices.
+No se mezcla con una selección individual no vacía. La carga inicial (default)
+de un cliente no agrupado conserva la consulta normal. Omitir grouping mantiene
+el comportamiento y la huella de los consumidores anteriores. Al habilitarlo no
+se filtra por fecha de corte: CORE requiere todos los comprobantes pendientes.
+Se validan todas las filas, incluso las no seleccionadas, antes de distribuir.
+
+Se reutilizan getDefaultGroupingValue, updateGroupingAmtInvoices y
+updatePayAllInvoices(true,false) de VOrdenCobroModel/VOrdenPagoModel. CORE decide
+el orden por vencimiento, el mes de corte del valor sugerido, los descuentos de
+vencimientos, el cargo organizacional y las conversiones. No se prorratea en
+JavaScript. El empate de fechas sigue el orden devuelto por CORE; la huella
+comprueba las filas efectivas antes de emitir. El importe solicitado no se
+transforma en anticipo si excede la deuda: el total efectivo lo determina CORE.
+Default con error de conversión en la carga inicial devuelve la tasa y un aviso
+con selección vacía, para permitir corregir la tasa antes de avanzar; en medios
+o emisión cualquier error de conversión rechaza la operación.
+
+En UI se propone Monto de agrupación al seleccionar el cliente, se bloquea la
+edición de filas y se ocultan los filtros de vencimiento. El importe sugerido se
+conserva como importe explícito para medios, sugerencias y emisión; al desmarcar
+Cobrar todo se vuelve a la propuesta de CORE (en vez de mantener el último
+importe completo). El importe global es en moneda de compañía y el cargo
+organizacional se informa por separado. Si se modifica la cabecera o se
+actualizan comprobantes se vuelve a la propuesta inicial.
+
+Validación funcional pendiente: cliente agrupado/no agrupado, vencimientos
+anteriores al mes actual, del mes actual y futuros, cuotas, monto cero, parcial,
+mayor a deuda, cobrar todo, desmarcar, con/sin cargo organizacional, descuento
+de vencimientos, monedas y tasa manual/ausente, cambio de cliente/fecha/regla/
+organización, medios y emisión mediante la huella confirmada; verificar que OP
+y los clientes RC no agrupados mantienen su comportamiento anterior.
+
+Prueba opcional de integración sin emisión: configurar además
+OPRC_POC_GROUPED_CUSTOMER_ID y OPRC_POC_RECEIPT_FORM_ID (cliente agrupado,
+formulario RC autorizado), y opcionalmente OPRC_POC_GROUPING_AMOUNT (100 por
+defecto). Ejecutar el método reciboAgrupadoReutilizaSeleccionDeCore de
+OprcModelIntegrationTests, con los parámetros JWT y OPRC_POC de la PoC.
+Contrasta los tres modos y verifica el rechazo de selección individual mixta.
+Usar datos estables, sin vencimientos empatados en el límite del importe parcial.

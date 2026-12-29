@@ -6,6 +6,8 @@ import org.libertya.api.common.ScopedCoreContext;
 import org.libertya.api.common.UserInfo;
 import org.libertya.api.security.ClientOrgAuth;
 import org.libertya.api.security.JWTUtils;
+import org.libertya.api.service.OprcSelectionService;
+import org.libertya.api.exception.ModelException;
 import org.openXpertya.apps.form.VOrdenCobroModel;
 import org.openXpertya.apps.form.VOrdenPagoModel;
 import org.openXpertya.model.MBPartner;
@@ -19,6 +21,9 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.Properties;
+import java.util.Map;
+import java.util.List;
+import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -34,6 +39,9 @@ class OprcModelIntegrationTests {
     @Autowired
     private JWTUtils jwtUtils;
 
+    @Autowired
+    private OprcSelectionService oprc;
+
     @Test
     void ordenPagoRecuperaYSeleccionaComprobantePendiente() throws Exception {
         probar(false, requiredId("OPRC_POC_SUPPLIER_ID"));
@@ -42,6 +50,79 @@ class OprcModelIntegrationTests {
     @Test
     void reciboClienteRecuperaYSeleccionaComprobantePendiente() throws Exception {
         probar(true, requiredId("OPRC_POC_CUSTOMER_ID"));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "OPRC_POC_GROUPED_CUSTOMER_ID", matches = "[0-9]+")
+    void reciboAgrupadoReutilizaSeleccionDeCore() throws Exception {
+        UserInfo info = contextualUser();
+        int partnerId = requiredId("OPRC_POC_GROUPED_CUSTOMER_ID");
+        int formId = requiredId("OPRC_POC_RECEIPT_FORM_ID");
+        LocalDate day = LocalDate.now();
+        for (String mode : new String[]{"default", "amount", "all"}) {
+            OprcSelectionService.PreviewRequest request = new OprcSelectionService.PreviewRequest();
+            request.partner_id = partnerId;
+            request.date = day.toString();
+            request.all_invoices = true;
+            request.grouping = new OprcSelectionService.GroupingRequest();
+            request.grouping.mode = mode;
+            // Caso parcial configurable, en moneda compañía.
+            if ("amount".equals(mode))
+                request.grouping.amount = new BigDecimal(System.getenv().getOrDefault("OPRC_POC_GROUPING_AMOUNT", "100"));
+            Map<String, Object> preview = oprc.preview(info, formId, request);
+            Map<?, ?> grouping = (Map<?, ?>) preview.get("grouping");
+            assertNotNull(grouping, "El cliente debe estar configurado para agrupar");
+            assertNull(grouping.get("error"), "Se requieren tasas válidas en los datos de prueba");
+            assertEquals(mode, grouping.get("mode"));
+            assertNull(preview.get("issuance"));
+            try (ScopedCoreContext.Scope ignored = ScopedCoreContext.open(info.getCtx())) {
+                VOrdenCobroModel core = new VOrdenCobroModel();
+                try {
+                    Timestamp date = Timestamp.valueOf(day.atStartOfDay());
+                    core.setActualizarFacturasAuto(false);
+                    core.setFechaOP(date);
+                    core.setFechaTablaFacturas(date, true);
+                    core.setPagoNormal(true, BigDecimal.ZERO);
+                    core.setPaymentRule(core.getDefaultPaymentRule());
+                    core.updateOrg(info.getOrgID());
+                    core.updateBPartner(partnerId);
+                    core.setActualizarFacturasAuto(true);
+                    core.actualizarFacturas();
+                    assertTrue(core.getBPartner().isGroupInvoices());
+                    assertFalse(core.m_facturas.isEmpty(), "Se requieren comprobantes pendientes");
+                    BigDecimal amount;
+                    if ("all".equals(mode)) {
+                        amount = core.updatePayAllInvoices(true, false);
+                    } else {
+                        amount = "default".equals(mode) ? core.getDefaultGroupingValue() : request.grouping.amount;
+                        core.updateGroupingAmtInvoices(amount);
+                    }
+                    assertNull(core.getErrorConversionMoneda());
+                    core.updateOverdueInvoicesCharge();
+                    assertEquals(0, amount.compareTo(new BigDecimal(grouping.get("amount").toString())));
+                    assertEquals(0, core.getSumaTotalPagarFacturas().compareTo((BigDecimal) preview.get("total")));
+                    List<?> rows = (List<?>) preview.get("rows");
+                    assertEquals(core.m_facturas.size(), rows.size());
+                    for (int i = 0; i < rows.size(); i++) {
+                        VOrdenPagoModel.ResultItemFactura row = (VOrdenPagoModel.ResultItemFactura) core.m_facturas.get(i);
+                        Map<?, ?> actual = (Map<?, ?>) rows.get(i);
+                        assertEquals(row.getItem(core.m_facturasTableModel.getIdColIdx()), actual.get("invoice_id"));
+                        Object schedule = row.getItem(core.m_facturasTableModel.getInvoicePayScheduleColIdx());
+                        assertEquals(schedule == null ? 0 : ((Number) schedule).intValue(), actual.get("schedule_id"));
+                        assertEquals(0, row.getManualAmtClientCurrency().compareTo((BigDecimal) actual.get("company_amount")));
+                    }
+                    assertNull(core.getTrxName());
+                    assertTrue(core.m_newlyCreatedC_AllocationHeader_ID <= 0);
+                } finally {
+                    core.dispose();
+                }
+            }
+            OprcSelectionService.Selection selection = new OprcSelectionService.Selection();
+            selection.invoice_id = 1;
+            selection.schedule_id = 0;
+            request.selections = Collections.singletonList(selection);
+            assertThrows(ModelException.class, () -> oprc.preview(info, formId, request));
+        }
     }
 
     private void probar(boolean cobro, int partnerId) throws Exception {

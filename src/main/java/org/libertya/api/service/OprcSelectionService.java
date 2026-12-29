@@ -115,6 +115,12 @@ public class OprcSelectionService {
         public Integer document_type_id;
     }
 
+    /** Selección global de RC para entidades que agrupan comprobantes. */
+    public static class GroupingRequest {
+        public String mode; // default, amount, all
+        public BigDecimal amount; // moneda de compañía, sólo modo amount
+    }
+
     public static class PreviewRequest {
         public Integer partner_id;
         public String date;
@@ -132,6 +138,7 @@ public class OprcSelectionService {
         public ExchangeResolution exchange_resolution;
         public Integer payment_currency_id;
         public List<Selection> selections;
+        public GroupingRequest grouping;
         // null conserva la respuesta de la primera etapa; [] inicia la simulación de medios.
         public List<PaymentMedium> payment_media;
         // Sólo preview: referencia del medio aún no cargado, sin importe.
@@ -1688,6 +1695,8 @@ public class OprcSelectionService {
         snapshot.put("advance", request.advance);
         snapshot.put("advance_amount", request.advance_amount);
         snapshot.put("exchange_resolution", request.exchange_resolution);
+        // No alterar la huella de los consumidores anteriores.
+        if (request.grouping != null) snapshot.put("grouping", request.grouping);
         if (authorization != null) snapshot.put("authorization", authorization);
         List<Map<String, Object>> selected = new ArrayList<>();
         for (Map<String, Object> row : rows) {
@@ -1927,7 +1936,7 @@ public class OprcSelectionService {
         } catch (RuntimeException e) {
             throw new ModelException("Fecha inválida");
         }
-        if (receipt && !advance && Boolean.FALSE.equals(body.all_invoices) && !date.equals(dueDate))
+        if (receipt && !advance && body.grouping == null && Boolean.FALSE.equals(body.all_invoices) && !date.equals(dueDate))
             throw new ModelException("En recibos de cliente, CORE utiliza la fecha de operación como fecha de corte");
         Map<String, Selection> pending = new HashMap<>();
         if (body.selections != null) {
@@ -1947,11 +1956,28 @@ public class OprcSelectionService {
                     || (receipt ? !partner.isCustomer() : !partner.isVendor()))
                 throw new ModelException("Entidad comercial no disponible");
             ClientOrgAuth.validate(info, partner);
+            GroupingRequest grouping = body.grouping;
+            if (grouping != null) {
+                if (!receipt || advance || !pending.isEmpty()
+                        || !Arrays.asList("default", "amount", "all").contains(grouping.mode)
+                        || ("amount".equals(grouping.mode) ? !validAmount(grouping.amount) : grouping.amount != null))
+                    throw new ModelException("Selección por agrupación inválida");
+                if (!partner.isGroupInvoices()) {
+                    // El frontend puede consultar el modo default al seleccionar
+                    // un cliente desconocido. No cambiar el preview convencional.
+                    if (!"default".equals(grouping.mode) || body.payment_media != null || body instanceof IssueRequest)
+                        throw new ModelException("La entidad comercial no está configurada para agrupar comprobantes");
+                    grouping = null;
+                }
+            }
+            if (receipt && !advance && grouping == null && Boolean.FALSE.equals(body.all_invoices) && !date.equals(dueDate))
+                throw new ModelException("En recibos de cliente, CORE utiliza la fecha de operación como fecha de corte");
             VOrdenPagoModel model = receipt ? new ReceiptPreviewModel() : new PaymentFormModel();
             try {
                 model.setActualizarFacturasAuto(false);
                 model.setFechaOP(date);
-                model.setFechaTablaFacturas(dueDate, !Boolean.FALSE.equals(body.all_invoices));
+                model.setFechaTablaFacturas(grouping == null ? dueDate : date,
+                        grouping != null || !Boolean.FALSE.equals(body.all_invoices));
                 model.setPagoNormal(!advance, advanceAmount);
                 String paymentRule = body.payment_rule == null ? model.getDefaultPaymentRule() : body.payment_rule;
                 boolean validRule = false;
@@ -2035,6 +2061,48 @@ public class OprcSelectionService {
                     rows.add(item);
                 }
                 if (!pending.isEmpty()) throw new ModelException("Uno o más comprobantes seleccionados ya no están disponibles");
+                Map<String, Object> groupingInfo = null;
+                if (grouping != null) {
+                    // Todas las filas ya fueron autorizadas. CORE conserva el
+                    // orden de vencimiento y distribuye el importe, sin repetir su lógica.
+                    VOrdenCobroModel grouped = (VOrdenCobroModel) model;
+                    BigDecimal groupingAmount;
+                    if ("all".equals(grouping.mode)) {
+                        groupingAmount = grouped.updatePayAllInvoices(true, false);
+                    } else {
+                        groupingAmount = "default".equals(grouping.mode)
+                                ? grouped.getDefaultGroupingValue() : grouping.amount;
+                        grouped.updateGroupingAmtInvoices(groupingAmount);
+                    }
+                    String conversionError = model.getErrorConversionMoneda();
+                    if (conversionError != null) {
+                        // En la carga inicial mostrar la tasa y el monto sugerido,
+                        // pero nunca habilitar medios con una conversión incompleta.
+                        if (!"default".equals(grouping.mode) || body.payment_media != null || body instanceof IssueRequest)
+                            throw new ModelException(conversionError);
+                        for (Object entry : model.m_facturas) {
+                            VOrdenPagoModel.ResultItemFactura row = (VOrdenPagoModel.ResultItemFactura) entry;
+                            row.setManualAmount(BigDecimal.ZERO);
+                            row.setManualAmtClientCurrency(BigDecimal.ZERO);
+                        }
+                    }
+                    // Los importes finales y la relevancia cambiaria se obtienen
+                    // de las filas calculadas, no de la solicitud de agrupación.
+                    for (int i = 0; i < rows.size(); i++) {
+                        VOrdenPagoModel.ResultItemFactura row = (VOrdenPagoModel.ResultItemFactura) model.m_facturas.get(i);
+                        if (row.getManualAmtClientCurrency() != null && row.getManualAmtClientCurrency().signum() > 0) {
+                            int currency = (Integer) rows.get(i).get("currency_id");
+                            exchangeRelevant |= currency != model.C_Currency_ID
+                                    || (row.getExchangeRate() != null && row.getExchangeRate().signum() > 0);
+                        }
+                        rows.get(i).put("amount", row.getManualAmount());
+                        rows.get(i).put("company_amount", row.getManualAmtClientCurrency());
+                    }
+                    groupingInfo = new LinkedHashMap<>();
+                    groupingInfo.put("mode", grouping.mode);
+                    groupingInfo.put("amount", groupingAmount.toPlainString());
+                    if (conversionError != null) groupingInfo.put("error", conversionError);
+                }
                 if (receipt) ((VOrdenCobroModel) model).updateOverdueInvoicesCharge();
                 if (issuing != null) {
                     // Consumir numeración solamente después de la primera validación completa.
@@ -2056,6 +2124,10 @@ public class OprcSelectionService {
                     if (status != VOrdenPagoModel.PROCERROR_OK) throw coreError(model, status);
                 }
                 Map<String, Object> result = new LinkedHashMap<>();
+                if (groupingInfo != null) {
+                    result.put("grouping", groupingInfo);
+                    result.put("overdue_charge", ((VOrdenCobroModel) model).getOrgCharge());
+                }
                 result.put("currency_id", model.C_Currency_ID);
                 result.put("currency", org.openXpertya.model.MCurrency.get(info.getCtx(), model.C_Currency_ID).getISO_Code());
                 if (body.payment_media != null) previewPayments(info, orgId, date, model, body.payment_media,

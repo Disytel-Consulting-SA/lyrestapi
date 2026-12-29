@@ -29,6 +29,18 @@ post:
             due_date: {type: string, format: date, description: Fecha de corte; en RC coincide con fecha de operación}
             advance: {type: boolean, default: false}
             advance_amount: {type: number, default: 0, description: Importe adelantado en moneda de la compañía}
+            grouping:
+              type: object
+              description: >
+                Selección global de RC normal para clientes con agrupación activa.
+                No combinar con selections no vacía. Default propone el monto de
+                CORE; amount distribuye un importe en moneda compañía; all cobra
+                todos los comprobantes. Default en la carga inicial de un cliente
+                no agrupado se ignora. Omitir mantiene el contrato anterior.
+              required: [mode]
+              properties:
+                mode: {type: string, enum: [default, amount, all]}
+                amount: {type: number, minimum: 0, description: Obligatorio exclusivamente en modo amount}
             selections:
               type: array
               items:
@@ -124,6 +136,14 @@ post:
               currency_id: {type: integer}
               currency: {type: string}
               total: {type: number}
+              grouping:
+                type: object
+                description: Presente si se solicitó agrupación de un cliente configurado para agrupar.
+                required: [mode, amount]
+                properties:
+                  mode: {type: string, enum: [default, amount, all]}
+                  amount: {type: string, description: Importe decimal global en moneda compañía}
+                  error: {type: string, description: Error de conversión en carga inicial; no hay selección aplicable}
               document_exchange_rate:
                 type: object
                 description: Presente si CORE determina una moneda extranjera para el comprobante; rate puede ser null si falta la tasa del día.
