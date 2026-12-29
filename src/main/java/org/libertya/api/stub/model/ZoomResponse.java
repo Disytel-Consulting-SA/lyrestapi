@@ -12,13 +12,13 @@ import javax.validation.Valid;
 import javax.validation.constraints.*;
 
 /**
- * InlineResponse2002
+ * ZoomResponse
  */
 @Validated
 
 
 
-public class InlineResponse2002   {
+public class ZoomResponse   {
   @JsonProperty("windowId")
   private Integer windowId = null;
 
@@ -31,11 +31,14 @@ public class InlineResponse2002   {
   @JsonProperty("canCreate")
   private Boolean canCreate = null;
 
+  @JsonProperty("browse")
+  private Boolean browse = null;
+
   @JsonProperty("ancestors")
   @Valid
   private Map<String, Map<String, Integer>> ancestors = new HashMap<>();
 
-  public InlineResponse2002 windowId(Integer windowId) {
+  public ZoomResponse windowId(Integer windowId) {
     this.windowId = windowId;
     return this;
   }
@@ -55,7 +58,7 @@ public class InlineResponse2002   {
     this.windowId = windowId;
   }
 
-  public InlineResponse2002 tabId(Integer tabId) {
+  public ZoomResponse tabId(Integer tabId) {
     this.tabId = tabId;
     return this;
   }
@@ -75,7 +78,7 @@ public class InlineResponse2002   {
     this.tabId = tabId;
   }
 
-  public InlineResponse2002 recordId(Integer recordId) {
+  public ZoomResponse recordId(Integer recordId) {
     this.recordId = recordId;
     return this;
   }
@@ -95,7 +98,7 @@ public class InlineResponse2002   {
     this.recordId = recordId;
   }
 
-  public InlineResponse2002 canCreate(Boolean canCreate) {
+  public ZoomResponse canCreate(Boolean canCreate) {
     this.canCreate = canCreate;
     return this;
   }
@@ -114,12 +117,31 @@ public class InlineResponse2002   {
     this.canCreate = canCreate;
   }
 
-  public InlineResponse2002 ancestors(Map<String, Map<String, Integer>> ancestors) {
+  public ZoomResponse browse(Boolean browse) {
+    this.browse = browse;
+    return this;
+  }
+
+  /**
+   * Apertura de mantenimiento sin bloqueo de identidad
+   * @return browse
+   **/
+  @Schema(description = "Apertura de mantenimiento sin bloqueo de identidad")
+  
+    public Boolean isBrowse() {
+    return browse;
+  }
+
+  public void setBrowse(Boolean browse) {
+    this.browse = browse;
+  }
+
+  public ZoomResponse ancestors(Map<String, Map<String, Integer>> ancestors) {
     this.ancestors = ancestors;
     return this;
   }
 
-  public InlineResponse2002 putAncestorsItem(String key, Map<String, Integer> ancestorsItem) {
+  public ZoomResponse putAncestorsItem(String key, Map<String, Integer> ancestorsItem) {
     this.ancestors.put(key, ancestorsItem);
     return this;
   }
@@ -148,28 +170,30 @@ public class InlineResponse2002   {
     if (o == null || getClass() != o.getClass()) {
       return false;
     }
-    InlineResponse2002 inlineResponse2002 = (InlineResponse2002) o;
-    return Objects.equals(this.windowId, inlineResponse2002.windowId) &&
-        Objects.equals(this.tabId, inlineResponse2002.tabId) &&
-        Objects.equals(this.recordId, inlineResponse2002.recordId) &&
-        Objects.equals(this.canCreate, inlineResponse2002.canCreate) &&
-        Objects.equals(this.ancestors, inlineResponse2002.ancestors);
+    ZoomResponse zoomResponse = (ZoomResponse) o;
+    return Objects.equals(this.windowId, zoomResponse.windowId) &&
+        Objects.equals(this.tabId, zoomResponse.tabId) &&
+        Objects.equals(this.recordId, zoomResponse.recordId) &&
+        Objects.equals(this.canCreate, zoomResponse.canCreate) &&
+        Objects.equals(this.browse, zoomResponse.browse) &&
+        Objects.equals(this.ancestors, zoomResponse.ancestors);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(windowId, tabId, recordId, canCreate, ancestors);
+    return Objects.hash(windowId, tabId, recordId, canCreate, browse, ancestors);
   }
 
   @Override
   public String toString() {
     StringBuilder sb = new StringBuilder();
-    sb.append("class InlineResponse2002 {\n");
+    sb.append("class ZoomResponse {\n");
     
     sb.append("    windowId: ").append(toIndentedString(windowId)).append("\n");
     sb.append("    tabId: ").append(toIndentedString(tabId)).append("\n");
     sb.append("    recordId: ").append(toIndentedString(recordId)).append("\n");
     sb.append("    canCreate: ").append(toIndentedString(canCreate)).append("\n");
+    sb.append("    browse: ").append(toIndentedString(browse)).append("\n");
     sb.append("    ancestors: ").append(toIndentedString(ancestors)).append("\n");
     sb.append("}");
     return sb.toString();

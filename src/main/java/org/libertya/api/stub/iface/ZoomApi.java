@@ -5,7 +5,7 @@
  */
 package org.libertya.api.stub.iface;
 
-import org.libertya.api.stub.model.InlineResponse2002;
+import org.libertya.api.stub.model.ZoomResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -57,10 +57,41 @@ public interface ZoomApi {
         return getRequest().map(r -> r.getHeader("Accept"));
     }
 
+    @Operation(summary = "Resuelve Zoom de una referencia sin AD_Field", description = "Resuelve la ventana configurada en el diccionario y aplica permisos y contexto. Con recordId positivo valida la identidad y sus ancestros; con cero abre mantenimiento normal en la pestaña raíz, sin iniciar un alta ni reservar un registro. ", security = {
+        @SecurityRequirement(name = "jwtAuth")    }, tags={ "zoom" })
+    @ApiResponses(value = { 
+        @ApiResponse(responseCode = "200", description = "Destino contextual autorizado", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ZoomResponse.class))),
+        
+        @ApiResponse(responseCode = "403", description = "Ventana, pestaña, campo o registro no autorizado"),
+        
+        @ApiResponse(responseCode = "404", description = "Metadata no encontrada"),
+        
+        @ApiResponse(responseCode = "409", description = "Identidad o vínculo de Zoom no soportado") })
+    @RequestMapping(value = "/v1.0/tables/{tableName}/zoom",
+        produces = { "application/json" }, 
+        method = RequestMethod.GET)
+    default ResponseEntity<ZoomResponse> resolveTableZoom(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("tableName") String tableName, @NotNull @Min(0)@Parameter(in = ParameterIn.QUERY, description = "" ,required=true,schema=@Schema(allowableValues={  }
+)) @Valid @RequestParam(value = "recordId", required = true) Integer recordId, @Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema( defaultValue="true")) @Valid @RequestParam(value = "isSOTrx", required = false, defaultValue="true") Boolean isSOTrx) {
+        if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
+            if (getAcceptHeader().get().contains("application/json")) {
+                try {
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("{\n  \"tabId\" : 6,\n  \"recordId\" : 1,\n  \"canCreate\" : true,\n  \"ancestors\" : {\n    \"key\" : {\n      \"key\" : 5\n    }\n  },\n  \"windowId\" : 0,\n  \"browse\" : true\n}", ZoomResponse.class), HttpStatus.NOT_IMPLEMENTED);
+                } catch (IOException e) {
+                    log.error("Couldn't serialize response for content type application/json", e);
+                    return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+                }
+            }
+        } else {
+            log.warn("ObjectMapper or HttpServletRequest not configured in default ZoomApi interface so no example is generated");
+        }
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+    }
+
+
     @Operation(summary = "Resuelve y valida el destino contextual de Zoom", description = "Con columnId resuelve la referencia de la pestaña origen y determina la ventana de venta o compra, pestaña y registro destino. Sin columnId valida directamente un destino, incluso al recargar el navegador. Solo admite claves numéricas simples y vínculos ancestrales directos. recordId=0 solicita una apertura en modo inserción, únicamente para una pestaña raíz con permisos de alta. Sin un padre identificado no se admiten altas en pestañas detalle vacías. No devuelve colecciones de registros. ", security = {
         @SecurityRequirement(name = "jwtAuth")    }, tags={ "zoom" })
     @ApiResponses(value = { 
-        @ApiResponse(responseCode = "200", description = "Destino contextual autorizado", content = @Content(mediaType = "application/json", schema = @Schema(implementation = InlineResponse2002.class))),
+        @ApiResponse(responseCode = "200", description = "Destino contextual autorizado", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ZoomResponse.class))),
         
         @ApiResponse(responseCode = "403", description = "Ventana, pestaña, campo o registro no autorizado"),
         
@@ -70,11 +101,11 @@ public interface ZoomApi {
     @RequestMapping(value = "/v1.0/windows/{windowId}/zoom",
         produces = { "application/json" }, 
         method = RequestMethod.GET)
-    default ResponseEntity<InlineResponse2002> resolveWindowZoom(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("windowId") Integer windowId, @NotNull @Parameter(in = ParameterIn.QUERY, description = "" ,required=true,schema=@Schema()) @Valid @RequestParam(value = "tabId", required = true) Integer tabId, @NotNull @Parameter(in = ParameterIn.QUERY, description = "Identificador positivo del registro, o 0 para abrir en modo inserción" ,required=true,schema=@Schema()) @Valid @RequestParam(value = "recordId", required = true) Integer recordId, @Parameter(in = ParameterIn.QUERY, description = "Columna de referencia de la pestaña origen (omitir para validar el destino directo)" ,schema=@Schema()) @Valid @RequestParam(value = "columnId", required = false) Integer columnId) {
+    default ResponseEntity<ZoomResponse> resolveWindowZoom(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("windowId") Integer windowId, @NotNull @Parameter(in = ParameterIn.QUERY, description = "" ,required=true,schema=@Schema()) @Valid @RequestParam(value = "tabId", required = true) Integer tabId, @NotNull @Parameter(in = ParameterIn.QUERY, description = "Identificador positivo del registro, o 0 para abrir en modo inserción" ,required=true,schema=@Schema()) @Valid @RequestParam(value = "recordId", required = true) Integer recordId, @Parameter(in = ParameterIn.QUERY, description = "Abre mantenimiento normal en una pestaña raíz con recordId=0 y sin columnId; por defecto conserva el modo inserción." ,schema=@Schema( defaultValue="false")) @Valid @RequestParam(value = "browse", required = false, defaultValue="false") Boolean browse, @Parameter(in = ParameterIn.QUERY, description = "Columna de referencia de la pestaña origen (omitir para validar el destino directo)" ,schema=@Schema()) @Valid @RequestParam(value = "columnId", required = false) Integer columnId) {
         if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
             if (getAcceptHeader().get().contains("application/json")) {
                 try {
-                    return new ResponseEntity<>(getObjectMapper().get().readValue("{\n  \"tabId\" : 6,\n  \"recordId\" : 1,\n  \"canCreate\" : true,\n  \"ancestors\" : {\n    \"key\" : {\n      \"key\" : 5\n    }\n  },\n  \"windowId\" : 0\n}", InlineResponse2002.class), HttpStatus.NOT_IMPLEMENTED);
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("{\n  \"tabId\" : 6,\n  \"recordId\" : 1,\n  \"canCreate\" : true,\n  \"ancestors\" : {\n    \"key\" : {\n      \"key\" : 5\n    }\n  },\n  \"windowId\" : 0,\n  \"browse\" : true\n}", ZoomResponse.class), HttpStatus.NOT_IMPLEMENTED);
                 } catch (IOException e) {
                     log.error("Couldn't serialize response for content type application/json", e);
                     return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);

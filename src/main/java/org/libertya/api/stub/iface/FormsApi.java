@@ -5,6 +5,7 @@
  */
 package org.libertya.api.stub.iface;
 
+import org.libertya.api.stub.model.FormOption;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -59,13 +60,13 @@ public interface FormsApi {
     @Operation(summary = "Formularios accesibles en el menú del perfil contextual", description = "Lista los formularios activos y autorizados, sin filtrar por implementación del cliente.", security = {
         @SecurityRequirement(name = "jwtAuth")    }, tags={ "forms" })
     @ApiResponses(value = { 
-        @ApiResponse(responseCode = "200", description = "Formularios autorizados", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = Object.class)))),
+        @ApiResponse(responseCode = "200", description = "Formularios autorizados", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = FormOption.class)))),
         
         @ApiResponse(responseCode = "403", description = "Token sin perfil contextual") })
     @RequestMapping(value = "/v1.0/forms/options",
         produces = { "application/json" }, 
         method = RequestMethod.GET)
-    default ResponseEntity<List<Object>> retrieveFormOptions(@Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema( defaultValue="es_AR")) @Valid @RequestParam(value = "language", required = false, defaultValue="es_AR") String language) {
+    default ResponseEntity<List<FormOption>> retrieveFormOptions(@Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema( defaultValue="es_AR")) @Valid @RequestParam(value = "language", required = false, defaultValue="es_AR") String language) {
         if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
             if (getAcceptHeader().get().contains("application/json")) {
                 try {

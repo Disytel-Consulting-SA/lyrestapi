@@ -5,6 +5,12 @@
  */
 package org.libertya.api.stub.iface;
 
+import org.libertya.api.stub.model.OprcIssueRequest;
+import org.libertya.api.stub.model.OprcIssueResponse;
+import org.libertya.api.stub.model.OprcOptions;
+import org.libertya.api.stub.model.OprcPartner;
+import org.libertya.api.stub.model.OprcPreviewRequest;
+import org.libertya.api.stub.model.OprcPreviewResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -56,20 +62,136 @@ public interface OprcApi {
         return getRequest().map(r -> r.getHeader("Accept"));
     }
 
+    @Operation(summary = "Emite una OP o RC previamente simulado y confirmado", description = "Reconstruye y revalida el preview confirmado bajo el perfil contextual. Emisión normal o adelantada con los medios habilitados por CORE y las decisiones explícitas de diferencia de cambio. La numeración definitiva, documentos, transacción e imputaciones son administrados por CORE. No reintentar automáticamente ante un resultado incierto; comprobar el número confirmado en Libertya. El número esperado y el fingerprint impiden emitir con una simulación desactualizada. ", security = {
+        @SecurityRequirement(name = "jwtAuth")    }, tags={ "oprc" })
+    @ApiResponses(value = { 
+        @ApiResponse(responseCode = "201", description = "Comprobante emitido y confirmado por CORE", content = @Content(mediaType = "application/json", schema = @Schema(implementation = OprcIssueResponse.class))),
+        
+        @ApiResponse(responseCode = "403", description = "Perfil o contexto no autorizado"),
+        
+        @ApiResponse(responseCode = "409", description = "Validación rechazada o simulación desactualizada; requiere recalcular"),
+        
+        @ApiResponse(responseCode = "503", description = "Resultado no confirmado; verificar el comprobante en Libertya antes de iniciar otra operación") })
+    @RequestMapping(value = "/v1.0/oprc/forms/{formId}/issue",
+        produces = { "application/json" }, 
+        consumes = { "application/json" }, 
+        method = RequestMethod.POST)
+    default ResponseEntity<OprcIssueResponse> issueOprc(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("formId") Integer formId, @Parameter(in = ParameterIn.DEFAULT, description = "", required=true, schema=@Schema()) @Valid @RequestBody OprcIssueRequest body) {
+        if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
+            if (getAcceptHeader().get().contains("application/json")) {
+                try {
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("{\n  \"additional_documents\" : [ {\n    \"document_no\" : \"document_no\",\n    \"kind\" : \"credit\",\n    \"invoice_id\" : 6,\n    \"printable\" : true\n  }, {\n    \"document_no\" : \"document_no\",\n    \"kind\" : \"credit\",\n    \"invoice_id\" : 6,\n    \"printable\" : true\n  } ],\n  \"document_no\" : \"document_no\",\n  \"additional_documents_warning\" : \"additional_documents_warning\",\n  \"doc_status\" : \"CO\",\n  \"allocation_id\" : 0\n}", OprcIssueResponse.class), HttpStatus.NOT_IMPLEMENTED);
+                } catch (IOException e) {
+                    log.error("Couldn't serialize response for content type application/json", e);
+                    return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+                }
+            }
+        } else {
+            log.warn("ObjectMapper or HttpServletRequest not configured in default OprcApi interface so no example is generated");
+        }
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+    }
+
+
+    @Operation(summary = "Consulta y recalcula la selección de comprobantes de OP/RC", description = "Operación sin persistencia. Reconstruye VOrdenPagoModel o VOrdenCobroModel con el contexto actual; no reserva numeración, no emite documentos y permite simular efectivo, transferencia, notas de crédito, aplicación de anticipos, cheques y tarjetas de crédito (RC) en moneda de compañía o extranjera según el medio si se informa payment_media. Calcula retenciones de OP normal y admite certificados de retención sufrida en RC, así como descuentos/recargos de RC. No emite documentos. ", security = {
+        @SecurityRequirement(name = "jwtAuth")    }, tags={ "oprc" })
+    @ApiResponses(value = { 
+        @ApiResponse(responseCode = "200", description = "Comprobantes pendientes e importes recalculados", content = @Content(mediaType = "application/json", schema = @Schema(implementation = OprcPreviewResponse.class))),
+        
+        @ApiResponse(responseCode = "403", description = "Formulario o contexto no autorizado"),
+        
+        @ApiResponse(responseCode = "409", description = "Selección inválida o comprobantes ya no disponibles") })
+    @RequestMapping(value = "/v1.0/oprc/forms/{formId}/preview",
+        produces = { "application/json" }, 
+        consumes = { "application/json" }, 
+        method = RequestMethod.POST)
+    default ResponseEntity<OprcPreviewResponse> previewOprcSelection(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("formId") Integer formId, @Parameter(in = ParameterIn.DEFAULT, description = "", required=true, schema=@Schema()) @Valid @RequestBody OprcPreviewRequest body) {
+        if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
+            if (getAcceptHeader().get().contains("application/json")) {
+                try {
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("{\n  \"payment_currencies\" : [ {\n    \"rate\" : \"rate\",\n    \"name\" : \"name\",\n    \"id\" : 5\n  }, {\n    \"rate\" : \"rate\",\n    \"name\" : \"name\",\n    \"id\" : 5\n  } ],\n  \"payment_options_by_currency\" : { },\n  \"payment_suggestion\" : {\n    \"amount\" : \"amount\",\n    \"exchange_rate\" : \"exchange_rate\",\n    \"currency_id\" : 1\n  },\n  \"overdue_charge\" : 1.1730742509559433,\n  \"payment_details\" : [ {\n    \"company_amount\" : 9.369310271410669,\n    \"exchange_rate\" : \"exchange_rate\",\n    \"currency_id\" : 9\n  }, {\n    \"company_amount\" : 9.369310271410669,\n    \"exchange_rate\" : \"exchange_rate\",\n    \"currency_id\" : 9\n  } ],\n  \"withholding_total\" : 7.457744773683766,\n  \"automatic_withholdings\" : [ {\n    \"amount\" : 4.965218492984954,\n    \"name\" : \"name\"\n  }, {\n    \"amount\" : 4.965218492984954,\n    \"name\" : \"name\"\n  } ],\n  \"payment_total\" : 1.0246457001441578,\n  \"rows\" : [ {\n    \"company_amount\" : 0.2025324113236393,\n    \"amount\" : 4.078845849666752,\n    \"open_company_amount\" : 3.2588565619047607,\n    \"due_date\" : \"2000-01-23\",\n    \"total_company_amount\" : 8.969578798196912,\n    \"total_company_at_invoice\" : 3.0576100241049344,\n    \"open_company_at_invoice\" : 7.04836565559697,\n    \"total_amount\" : 4.652396432933246,\n    \"document_no\" : \"document_no\",\n    \"organization\" : \"organization\",\n    \"discount_company_amount\" : 3.0205796992916243,\n    \"date_invoiced\" : \"2000-01-23\",\n    \"open_discount_company_amount\" : 7.740351818741173,\n    \"invoice_id\" : 7,\n    \"currency\" : \"currency\",\n    \"open_amount\" : 5.533258397034986,\n    \"schedule_id\" : 6,\n    \"currency_id\" : 0\n  }, {\n    \"company_amount\" : 0.2025324113236393,\n    \"amount\" : 4.078845849666752,\n    \"open_company_amount\" : 3.2588565619047607,\n    \"due_date\" : \"2000-01-23\",\n    \"total_company_amount\" : 8.969578798196912,\n    \"total_company_at_invoice\" : 3.0576100241049344,\n    \"open_company_at_invoice\" : 7.04836565559697,\n    \"total_amount\" : 4.652396432933246,\n    \"document_no\" : \"document_no\",\n    \"organization\" : \"organization\",\n    \"discount_company_amount\" : 3.0205796992916243,\n    \"date_invoiced\" : \"2000-01-23\",\n    \"open_discount_company_amount\" : 7.740351818741173,\n    \"invoice_id\" : 7,\n    \"currency\" : \"currency\",\n    \"open_amount\" : 5.533258397034986,\n    \"schedule_id\" : 6,\n    \"currency_id\" : 0\n  } ],\n  \"grouping\" : {\n    \"mode\" : \"default\",\n    \"amount\" : \"amount\",\n    \"error\" : \"error\"\n  },\n  \"payment_discounts\" : 6.84685269835264,\n  \"total\" : 6.027456183070403,\n  \"receipt_pos\" : {\n    \"number\" : 1,\n    \"automatic\" : true\n  },\n  \"exchange_difference\" : 5.637376656633329,\n  \"issuance\" : {\n    \"authorization\" : {\n      \"mode\" : \"unique_key\",\n      \"reason\" : \"reason\",\n      \"pending_count\" : 4,\n      \"applied_count\" : 7\n    },\n    \"reason\" : \"reason\",\n    \"partial_payment\" : true,\n    \"balance_difference\" : true,\n    \"eligible\" : true,\n    \"document_no\" : \"document_no\",\n    \"fingerprint\" : \"fingerprint\",\n    \"bank_warning\" : true\n  },\n  \"currency\" : \"currency\",\n  \"document_exchange_rate\" : {\n    \"rate\" : \"rate\",\n    \"currency\" : \"currency\",\n    \"manual\" : true,\n    \"currency_id\" : 5\n  },\n  \"currency_id\" : 0,\n  \"exchange_options\" : {\n    \"include\" : true,\n    \"amount\" : 2.3021358869347655,\n    \"amount_limit\" : 9.301444243932576,\n    \"document_type_id\" : 2,\n    \"document_types\" : [ {\n      \"name\" : \"name\",\n      \"id\" : 6\n    }, {\n      \"name\" : \"name\",\n      \"id\" : 6\n    } ],\n    \"percent_limit\" : 3.616076749251911,\n    \"suggested_emit\" : true,\n    \"emit\" : true,\n    \"confirmed\" : true,\n    \"percent\" : 7.061401241503109,\n    \"required\" : true\n  },\n  \"payment_balance\" : 1.4894159098541704,\n  \"payment_options\" : {\n    \"card_media\" : [ {\n      \"bank_code\" : \"bank_code\",\n      \"financial_entity_name\" : \"financial_entity_name\",\n      \"plans\" : [ {\n        \"installments\" : 3,\n        \"name\" : \"name\",\n        \"has_discount\" : true,\n        \"id\" : 6\n      }, {\n        \"installments\" : 3,\n        \"name\" : \"name\",\n        \"has_discount\" : true,\n        \"id\" : 6\n      } ],\n      \"name\" : \"name\",\n      \"id\" : 6,\n      \"financial_entity_id\" : 5\n    }, {\n      \"bank_code\" : \"bank_code\",\n      \"financial_entity_name\" : \"financial_entity_name\",\n      \"plans\" : [ {\n        \"installments\" : 3,\n        \"name\" : \"name\",\n        \"has_discount\" : true,\n        \"id\" : 6\n      }, {\n        \"installments\" : 3,\n        \"name\" : \"name\",\n        \"has_discount\" : true,\n        \"id\" : 6\n      } ],\n      \"name\" : \"name\",\n      \"id\" : 6,\n      \"financial_entity_id\" : 5\n    } ],\n    \"check_accounts\" : [ {\n      \"end_number\" : 1,\n      \"next_number\" : 3,\n      \"manual_number\" : true,\n      \"name\" : \"name\",\n      \"start_number\" : 6,\n      \"id\" : 6\n    }, {\n      \"end_number\" : 1,\n      \"next_number\" : 3,\n      \"manual_number\" : true,\n      \"name\" : \"name\",\n      \"start_number\" : 6,\n      \"id\" : 6\n    } ],\n    \"cash_accounts\" : [ null, null ],\n    \"advance_media\" : [ null, null ],\n    \"credit_sources\" : [ {\n      \"name\" : \"name\",\n      \"available\" : 9.018348186070783,\n      \"id\" : 8\n    }, {\n      \"name\" : \"name\",\n      \"available\" : 9.018348186070783,\n      \"id\" : 8\n    } ],\n    \"check_banks\" : [ null, null ],\n    \"withholding_schemas\" : [ null, null ],\n    \"transfer_media\" : [ null, null ],\n    \"credit_media\" : [ null, null ],\n    \"check_media\" : [ {\n      \"normalized_bank\" : true,\n      \"mandatory_bank\" : true,\n      \"bank_id\" : 6,\n      \"name\" : \"name\",\n      \"bank_name\" : \"bank_name\",\n      \"id\" : 2,\n      \"check_deadline\" : \"check_deadline\"\n    }, {\n      \"normalized_bank\" : true,\n      \"mandatory_bank\" : true,\n      \"bank_id\" : 6,\n      \"name\" : \"name\",\n      \"bank_name\" : \"bank_name\",\n      \"id\" : 2,\n      \"check_deadline\" : \"check_deadline\"\n    } ],\n    \"available_types\" : [ \"cash\", \"cash\" ],\n    \"advance_payment_sources\" : [ null, null ],\n    \"card_banks\" : [ {\n      \"name\" : \"name\",\n      \"value\" : \"value\"\n    }, {\n      \"name\" : \"name\",\n      \"value\" : \"value\"\n    } ],\n    \"cash_media\" : [ null, null ],\n    \"third_party_check_sources\" : [ {\n      \"account_id\" : 7,\n      \"name\" : \"name\",\n      \"available\" : 0.8851374739011653,\n      \"id\" : 3\n    }, {\n      \"account_id\" : 7,\n      \"name\" : \"name\",\n      \"available\" : 0.8851374739011653,\n      \"id\" : 3\n    } ],\n    \"bank_accounts\" : [ null, null ],\n    \"advance_cash_sources\" : [ null, null ],\n    \"currency_id\" : 6,\n    \"dimensions\" : {\n      \"projects\" : [ null, null ],\n      \"campaigns\" : [ null, null ]\n    },\n    \"withholding_media\" : [ null, null ]\n  }\n}", OprcPreviewResponse.class), HttpStatus.NOT_IMPLEMENTED);
+                } catch (IOException e) {
+                    log.error("Couldn't serialize response for content type application/json", e);
+                    return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+                }
+            }
+        } else {
+            log.warn("ObjectMapper or HttpServletRequest not configured in default OprcApi interface so no example is generated");
+        }
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+    }
+
+
+    @Operation(summary = "Genera el PDF de una OP o RC emitido", description = "Utiliza el proceso de impresión Jasper definido en CORE y el contexto de la organización del comprobante. Requiere acceso al formulario, registro y proceso. No vuelve a emitir ni modifica la imputación. ", security = {
+        @SecurityRequirement(name = "jwtAuth")    }, tags={ "oprc" })
+    @ApiResponses(value = { 
+        @ApiResponse(responseCode = "200", description = "PDF del comprobante", content = @Content(mediaType = "application/pdf", schema = @Schema(implementation = String.class))),
+        
+        @ApiResponse(responseCode = "403", description = "Formulario, comprobante o proceso no autorizado"),
+        
+        @ApiResponse(responseCode = "409", description = "Comprobante o configuración de impresión no disponible") })
+    @RequestMapping(value = "/v1.0/oprc/forms/{formId}/documents/{allocationId}/print",
+        produces = { "application/pdf" }, 
+        method = RequestMethod.GET)
+    default ResponseEntity<String> printOprcDocument(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("formId") Integer formId, @Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("allocationId") Integer allocationId, @Parameter(in = ParameterIn.QUERY, description = "Incluir certificados de retención en OP cuando corresponda; RC no los imprime." ,schema=@Schema( defaultValue="false")) @Valid @RequestParam(value = "printRetentions", required = false, defaultValue="false") Boolean printRetentions) {
+        if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
+            if (getAcceptHeader().get().contains("application/json")) {
+                try {
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("\"\"", String.class), HttpStatus.NOT_IMPLEMENTED);
+                } catch (IOException e) {
+                    log.error("Couldn't serialize response for content type application/json", e);
+                    return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+                }
+            }
+        } else {
+            log.warn("ObjectMapper or HttpServletRequest not configured in default OprcApi interface so no example is generated");
+        }
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+    }
+
+
+    @Operation(summary = "Imprime un comprobante de venta vinculado a un recibo de cliente", description = "Revalida el formulario RC, la imputación, el comprobante vinculado por débito o crédito y los permisos del proceso. Utiliza el Jasper configurado en el tipo de documento o el proceso Factura (Impresion). No emite ni completa documentos. La impresión mediante controlador fiscal no está disponible. ", security = {
+        @SecurityRequirement(name = "jwtAuth")    }, tags={ "oprc" })
+    @ApiResponses(value = { 
+        @ApiResponse(responseCode = "200", description = "PDF del comprobante", content = @Content(mediaType = "application/pdf", schema = @Schema(implementation = String.class))),
+        
+        @ApiResponse(responseCode = "403", description = "Perfil, formulario o comprobante no autorizado"),
+        
+        @ApiResponse(responseCode = "409", description = "Comprobante no imprimible o configuración incompatible") })
+    @RequestMapping(value = "/v1.0/oprc/forms/{formId}/documents/{allocationId}/invoices/{invoiceId}/print",
+        produces = { "application/pdf" }, 
+        method = RequestMethod.GET)
+    default ResponseEntity<String> printOprcReceiptInvoice(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("formId") Integer formId, @Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("allocationId") Integer allocationId, @Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("invoiceId") Integer invoiceId) {
+        if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
+            if (getAcceptHeader().get().contains("application/json")) {
+                try {
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("\"\"", String.class), HttpStatus.NOT_IMPLEMENTED);
+                } catch (IOException e) {
+                    log.error("Couldn't serialize response for content type application/json", e);
+                    return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
+                }
+            }
+        } else {
+            log.warn("ObjectMapper or HttpServletRequest not configured in default OprcApi interface so no example is generated");
+        }
+        return new ResponseEntity<>(HttpStatus.NOT_IMPLEMENTED);
+    }
+
+
     @Operation(summary = "Opciones de cabecera para órdenes de pago y recibos", description = "Devuelve organizaciones activas autorizadas de la compañía del token, tipos de documento y condiciones de pago del modelo de CORE. No reserva numeración ni cambia el contexto global de la sesión. ", security = {
         @SecurityRequirement(name = "jwtAuth")    }, tags={ "oprc" })
     @ApiResponses(value = { 
-        @ApiResponse(responseCode = "200", description = "Opciones autorizadas", content = @Content(mediaType = "application/json", schema = @Schema(implementation = Object.class))),
+        @ApiResponse(responseCode = "200", description = "Opciones autorizadas", content = @Content(mediaType = "application/json", schema = @Schema(implementation = OprcOptions.class))),
         
         @ApiResponse(responseCode = "403", description = "Formulario o contexto no autorizado") })
     @RequestMapping(value = "/v1.0/oprc/forms/{formId}/options",
         produces = { "application/json" }, 
         method = RequestMethod.GET)
-    default ResponseEntity<Object> retrieveOprcOptions(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("formId") Integer formId, @Parameter(in = ParameterIn.QUERY, description = "Organización seleccionada; por defecto la del token" ,schema=@Schema()) @Valid @RequestParam(value = "orgId", required = false) Integer orgId) {
+    default ResponseEntity<OprcOptions> retrieveOprcOptions(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("formId") Integer formId, @Parameter(in = ParameterIn.QUERY, description = "Organización seleccionada; por defecto la del token" ,schema=@Schema()) @Valid @RequestParam(value = "orgId", required = false) Integer orgId) {
         if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
             if (getAcceptHeader().get().contains("application/json")) {
                 try {
-                    return new ResponseEntity<>(getObjectMapper().get().readValue("{\n  \"independent_due_date\" : true,\n  \"payment_rules\" : [ {\n    \"name\" : \"name\",\n    \"value\" : \"value\"\n  }, {\n    \"name\" : \"name\",\n    \"value\" : \"value\"\n  } ],\n  \"default_payment_rule\" : \"default_payment_rule\",\n  \"org_id\" : 0,\n  \"organizations\" : [ {\n    \"name\" : \"name\",\n    \"id\" : 6\n  }, {\n    \"name\" : \"name\",\n    \"id\" : 6\n  } ],\n  \"document_types\" : [ {\n    \"name\" : \"name\",\n    \"next_document_no\" : \"next_document_no\",\n    \"id\" : 1,\n    \"key\" : \"key\"\n  }, {\n    \"name\" : \"name\",\n    \"next_document_no\" : \"next_document_no\",\n    \"id\" : 1,\n    \"key\" : \"key\"\n  } ],\n  \"default_document_type_id\" : 5,\n  \"currency\" : \"currency\",\n  \"currency_id\" : 5\n}", Object.class), HttpStatus.NOT_IMPLEMENTED);
+                    return new ResponseEntity<>(getObjectMapper().get().readValue("{\n  \"independent_due_date\" : true,\n  \"payment_rules\" : [ {\n    \"name\" : \"name\",\n    \"value\" : \"value\"\n  }, {\n    \"name\" : \"name\",\n    \"value\" : \"value\"\n  } ],\n  \"default_payment_rule\" : \"default_payment_rule\",\n  \"org_id\" : 0,\n  \"organizations\" : [ {\n    \"name\" : \"name\",\n    \"id\" : 6\n  }, {\n    \"name\" : \"name\",\n    \"id\" : 6\n  } ],\n  \"document_types\" : [ {\n    \"name\" : \"name\",\n    \"next_document_no\" : \"next_document_no\",\n    \"id\" : 1,\n    \"key\" : \"key\"\n  }, {\n    \"name\" : \"name\",\n    \"next_document_no\" : \"next_document_no\",\n    \"id\" : 1,\n    \"key\" : \"key\"\n  } ],\n  \"default_document_type_id\" : 5,\n  \"currency\" : \"currency\",\n  \"currency_id\" : 5\n}", OprcOptions.class), HttpStatus.NOT_IMPLEMENTED);
                 } catch (IOException e) {
                     log.error("Couldn't serialize response for content type application/json", e);
                     return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
@@ -85,7 +207,7 @@ public interface OprcApi {
     @Operation(summary = "Busca proveedores o clientes del formulario OP/RC autorizado", description = "", security = {
         @SecurityRequirement(name = "jwtAuth")    }, tags={ "oprc" })
     @ApiResponses(value = { 
-        @ApiResponse(responseCode = "200", description = "Hasta 50 entidades activas por página, filtradas por nombre o código", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = Object.class)))),
+        @ApiResponse(responseCode = "200", description = "Hasta 50 entidades activas por página, filtradas por nombre o código", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = OprcPartner.class)))),
         
         @ApiResponse(responseCode = "400", description = "Página inválida"),
         
@@ -93,7 +215,7 @@ public interface OprcApi {
     @RequestMapping(value = "/v1.0/oprc/forms/{formId}/partners",
         produces = { "application/json" }, 
         method = RequestMethod.GET)
-    default ResponseEntity<List<Object>> retrieveOprcPartners(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("formId") Integer formId, @Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema()) @Valid @RequestParam(value = "search", required = false) String search, @Min(1)@Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema(allowableValues={  }, minimum="1"
+    default ResponseEntity<List<OprcPartner>> retrieveOprcPartners(@Parameter(in = ParameterIn.PATH, description = "", required=true, schema=@Schema()) @PathVariable("formId") Integer formId, @Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema()) @Valid @RequestParam(value = "search", required = false) String search, @Min(1)@Parameter(in = ParameterIn.QUERY, description = "" ,schema=@Schema(allowableValues={  }, minimum="1"
 , defaultValue="1")) @Valid @RequestParam(value = "page", required = false, defaultValue="1") Integer page) {
         if(getObjectMapper().isPresent() && getAcceptHeader().isPresent()) {
             if (getAcceptHeader().get().contains("application/json")) {
